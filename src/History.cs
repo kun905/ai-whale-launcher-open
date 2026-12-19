@@ -24,12 +24,16 @@ namespace AIWhale {
         public int removed {get;set;}
         public int pending {get;set;}
         public int filtered {get;set;}
+        public int originals {get;set;}
+        public int available {get;set;}
+        public int scanned {get;set;}
         public int warnings {get{return skipped+conflicts+pending+filtered;}}
         public string summary {get{
             if(warnings>0)return "已同步 "+(added+updated)+" 条，"+warnings+" 项需查看";
             if(added+updated>0)return "新增 "+added+" 条 · 更新 "+updated+" 条";
             if(removed>0)return "已保留本机删除记录";
-            return "本机对话已是最新";
+            if(scanned==0)return "未找到对话，可选择原历史目录";
+            return "当前账号已有 "+available+" 条本机对话";
         }}
     }
     internal sealed class HistoryConflict : Exception {}
@@ -58,7 +62,7 @@ namespace AIWhale {
             public string thread_name {get;set;}
             public DateTimeOffset updated_at {get;set;}
         }
-        static readonly Regex FilePattern=new Regex(
+        internal static readonly Regex FilePattern=new Regex(
             @"\Arollout-(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T\d{2}-\d{2}-\d{2}(?:[.-]\d{1,9})?-(?<id>[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.jsonl(?<zip>\.zst)?\z",
             RegexOptions.CultureInvariant|RegexOptions.Compiled);
         const string Live="sessions", Archived="archived_sessions";
@@ -88,6 +92,7 @@ namespace AIWhale {
             homes.Add("Official",IO.Data("Official"));
             homes.Add("Relay",IO.Data("Relay"));
             foreach(var profile in prefs.profiles)homes.Add(profile.id,Preferences.ProfileHome(profile.id));
+            foreach(var item in HistorySources.Roots(prefs))homes.Add(item.Key,item.Value);
             if(!homes.ContainsKey(key) || homes[key]!=home)throw new Notice("当前账号目录不一致，已停用本次同步。");
         }
         internal static HistoryResult Run(Preferences prefs,string cli,Action<string> progress,CancellationToken cancel,
@@ -184,45 +189,52 @@ namespace AIWhale {
             using(var server=new CodexAppServer(cli,home,CancellationToken.None))
                 server.IndexHistory(choice.id,choice.path,relay?Provider.Id:"openai");
         }
-        void ScanHome(string owner,string root){
-            CheckHome(root,owner=="Relay");
-            if(!Directory.Exists(root))return;
-            var local=new Dictionary<string,HistoryFile>();
+        internal static IEnumerable<string> Discover(string root,string readOnlyRoot,CancellationToken token){
             foreach(string section in new[]{Live,Archived}){
                 var folder=Path.Combine(root,section);
                 if(!Directory.Exists(folder))continue;
                 var queue=new Queue<string>();queue.Enqueue(folder);
                 while(queue.Count>0){
-                    cancel.ThrowIfCancellationRequested();
+                    token.ThrowIfCancellationRequested();
                     string current=queue.Dequeue();
-                    Provider.CheckDirectory(current);
+                    HistorySources.CheckDirectory(readOnlyRoot,current);
                     foreach(var path in Directory.EnumerateFileSystemEntries(current)){
-                        cancel.ThrowIfCancellationRequested();
+                        token.ThrowIfCancellationRequested();
                         var attr=File.GetAttributes(path);
                         if((attr&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException();
                         if((attr&FileAttributes.Directory)!=0){
                             if(current.Substring(folder.Length).Count(c=>c=='\\')<5)queue.Enqueue(path);
                             continue;
                         }
-                        string file=Path.GetFileName(path);
-                        if(!file.StartsWith("rollout-",StringComparison.Ordinal))continue;
-                        var match=FilePattern.Match(file);
-                        if(!match.Success){
-                            if(file.EndsWith(".jsonl") || file.EndsWith(".jsonl.zst"))report.skipped++;
-                            continue;
-                        }
-                        string id=match.Groups["id"].Value;
-                        if(local.ContainsKey(id)){blocked.Add(id);continue;}
-                        var item=new HistoryFile{Id=id,Key=owner,Home=root,PathName=path,Archived=section==Archived,
-                            Target=owner==key,Compressed=match.Groups["zip"].Success};
-                        item.Refresh();
-                        local.Add(id,item);
+                        if(Path.GetFileName(path).StartsWith("rollout-",StringComparison.Ordinal))yield return path;
                     }
                 }
             }
+        }
+        void ScanHome(string owner,string root){
+            var original=HistorySources.IsSource(owner)?root:null;
+            if(original==null)CheckHome(root,owner=="Relay");
+            else HistorySources.CheckDirectory(original,root);
+            if(!Directory.Exists(root))return;
+            var local=new Dictionary<string,HistoryFile>();
+            foreach(string path in Discover(root,original,cancel)){
+                string file=Path.GetFileName(path);
+                var match=FilePattern.Match(file);
+                if(!match.Success){
+                    if(file.EndsWith(".jsonl") || file.EndsWith(".jsonl.zst"))report.skipped++;
+                    continue;
+                }
+                string id=match.Groups["id"].Value;
+                if(local.ContainsKey(id)){blocked.Add(id);continue;}
+                bool archived=path.StartsWith(Path.Combine(root,Archived)+"\\",StringComparison.OrdinalIgnoreCase);
+                var item=new HistoryFile{Id=id,Key=owner,Home=root,PathName=path,Archived=archived,
+                    Target=owner==key,Compressed=match.Groups["zip"].Success,ReadOnlyRoot=original};
+                item.Refresh();
+                local.Add(id,item);
+            }
             var index=Path.Combine(root,"session_index.jsonl");
             if(File.Exists(index) && local.Count>0){
-                using(var file=HistoryFile.Open(index))
+                using(var file=HistoryFile.Open(index,false,original))
                 using(var reader=new StreamReader(file,IO.Utf8)){
                     if(file.Length>64L*1024*1024)throw new InvalidDataException();
                     string line;
@@ -329,6 +341,8 @@ namespace AIWhale {
         }
 
         HistoryFile Apply(string id,List<HistoryFile> set,Entry entry,HistoryFile current){
+            if(current!=null && (current.ReadOnlyRoot!=null || current.Home!=home || !current.Target))
+                throw new InvalidDataException();
             string stage=Path.Combine(directory,"work-"+Guid.NewGuid().ToString("N"));
             string packed=stage+".zst";
             var newestName=set.Where(x=>x.Name!=null).OrderByDescending(x=>x.NameStamp).FirstOrDefault();
@@ -457,6 +471,8 @@ namespace AIWhale {
                     report.skipped++;
                 }
             }
+            report.scanned=copies.Count;
+            report.originals=copies.Values.Count(set=>set.Any(item=>item.ReadOnlyRoot!=null));
             int i=0;
             var elapsed=System.Diagnostics.Stopwatch.StartNew();
             foreach(var pair in copies.OrderByDescending(x=>x.Value.Max(y=>y.Modified))){
@@ -473,7 +489,7 @@ namespace AIWhale {
                 var current=set.FirstOrDefault(t=>t.Target);
                 // A missing file that existed at a prior sync may have been
                 // deliberately deleted. Do not restore it from a stale account.
-                if(entry.positions.Keys.Any(k=>seenHomes.Contains(k) && !set.Any(x=>x.Key==k))){
+                if(entry.positions.Keys.Any(k=>!HistorySources.IsSource(k) && seenHomes.Contains(k) && !set.Any(x=>x.Key==k))){
                     report.removed++;continue;
                 }
                 if(set.Count==1 && current!=null){report.untouched++;continue;}
@@ -488,6 +504,7 @@ namespace AIWhale {
                     if(!entry.ready.Contains(key))entry.ready.Add(key);
                 }catch(HistoryConflict){report.conflicts++;}
             }
+            report.available=copies.Values.Count(set=>set.Any(item=>item.Target));
             CheckVisibility();
             report.filtered=copies.Keys.Count(id=>ledger.records.ContainsKey(id) && ledger.records[id].filtered.Contains(key));
             SaveLedger();

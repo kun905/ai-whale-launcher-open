@@ -33,6 +33,10 @@
             <p id="wl-install-intro">检查桌面端和命令行程序是否可用</p>
           </div>
           <div id="wl-install-options" hidden>
+            <button type="button" id="wl-locate" aria-haspopup="dialog">
+              <svg class="wl-glyph" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+              <b id="wl-locate-label">已安装 Codex？</b><span>选择程序或文件夹 ›</span>
+            </button>
             <div id="wl-packages" role="group" aria-label="选择 Codex 版本"></div>
             <p id="wl-source"></p>
             <div class="wl-inst-buttons">
@@ -40,10 +44,11 @@
               <button class="wl-primary" id="wl-start-install" type="button">安装 Codex</button>
             </div>
             <div class="wl-more">
-              <button class="wl-text" id="wl-local">本地 MSIX 文件</button>
+              <button class="wl-text" id="wl-local">从 MSIX 包安装</button>
               <button class="wl-text" id="wl-store">Microsoft Store ↗</button>
               <button class="wl-text" id="wl-detect">重新检测</button>
             </div>
+            <button id="wl-pending" type="button" class="wl-text" hidden>继续上次的 MSIX 安装 ›</button>
           </div>
           <div id="wl-progress" role="status" aria-live="polite">
             <div class="wl-meter-head"><span id="wl-progress-text">检查本机安装</span><b id="wl-progress-number"></b></div>
@@ -107,7 +112,7 @@
                 <button class="wl-text" id="wl-market-next">下一页</button>
               </div>
             </section>
-            <section class="wl-tool"><div class="wl-tool-row"><div class="wl-tool-copy"><b>启动器更新</b><span id="wl-update-label">启动时检查 GitHub 正式版</span></div><button class="wl-small" id="wl-check">检查更新</button></div><div class="wl-links"><button class="wl-text" id="wl-releases">下载页 ↗</button><button class="wl-text" id="wl-source-code">源码 · AGPL-3.0 ↗</button><button class="wl-text" id="wl-restore" hidden>恢复官方配置</button></div></section>
+            <section class="wl-tool"><div class="wl-tool-row"><div class="wl-tool-copy"><b>启动器更新</b><span id="wl-update-label">启动时检查 GitHub 正式版</span></div><button class="wl-small" id="wl-check">检查更新</button></div><div class="wl-links"><button class="wl-text" id="wl-releases">下载页 ↗</button><button class="wl-text" id="wl-source-code">源码 · AGPL-3.0 ↗</button><button class="wl-text" id="wl-undo-relay" hidden>撤销重建</button><button class="wl-text" id="wl-restore" hidden>恢复官方配置</button></div></section>
             <div class="wl-note">AI Whale 为独立的第三方启动器</div>
           </div>
         </section>
@@ -171,12 +176,41 @@
         </section>
       </main>
         <button type="button" id="wl-toast" aria-live="polite" title="关闭提示" hidden></button>
+        <dialog id="wl-locate-dialog" aria-labelledby="wl-locate-title">
+          <h2 id="wl-locate-title">使用已安装的 Codex</h2>
+          <p>直接选择桌面程序或它所在的文件夹。验证通过后会记住位置，无需重新安装。</p>
+          <section class="wl-choices">
+            <button type="button" id="wl-use-local" hidden><b>使用已识别的版本</b><small id="wl-local-version"></small></button>
+            <button type="button" id="wl-locate-file"><b>选择程序</b><small>ChatGPT.exe 或 Codex.exe</small></button>
+            <button type="button" id="wl-locate-folder"><b>选择文件夹</b><small>安装目录、app 或 resources 文件夹</small></button>
+          </section>
+          <p id="wl-locate-note" role="status" hidden></p>
+          <div><button type="button" id="wl-locate-close" class="wl-small">返回</button></div>
+        </dialog>
+        <dialog id="wl-registration-dialog" aria-labelledby="wl-registration-title">
+          <h2 id="wl-registration-title">继续安装 MSIX 版</h2>
+          <p id="wl-registration-reason" role="alert"></p>
+          <section class="wl-choices">
+            <button type="button" id="wl-appinstaller"><b>用 Windows 安装程序打开</b><small>复用已验证的安装包，在系统窗口中确认</small></button>
+            <button type="button" id="wl-retry-msix"><b>重新注册 MSIX</b><small>保存任务，完全退出 Codex 后重试</small></button>
+          </section>
+          <div><button type="button" id="wl-registration-close" class="wl-small">返回</button><button type="button" id="wl-registration-detect" class="wl-primary">重新检测</button></div>
+        </dialog>
         <dialog id="wl-history-dialog" aria-labelledby="wl-sync-title">
           <h2 id="wl-sync-title">本机对话同步</h2>
           <p id="wl-sync-mode"></p>
           <section class="wl-history-info" id="wl-history-info"></section>
-          <p class="wl-privacy">对话只在这台电脑上同步。继续发送消息时，相关上下文会交给当前选择的服务商。关闭同步会保留已有副本。</p>
+          <button type="button" class="wl-source-link" id="wl-history-folders" aria-haspopup="dialog"><span id="wl-history-source-label">原 Codex 历史</span><span>管理来源 ›</span></button>
+          <p class="wl-privacy">只在本机合并。续聊上下文会发给所选服务商。关闭同步会保留已有副本。</p>
           <div><button type="button" id="wl-history-list" class="wl-small" aria-haspopup="dialog">本机对话</button><button type="button" id="wl-history-close" class="wl-small">关闭</button><button type="button" id="wl-history-now" class="wl-primary">立即同步</button></div>
+        </dialog>
+        <dialog id="wl-source-dialog" aria-labelledby="wl-source-title">
+          <h2 id="wl-source-title">原 Codex 历史</h2>
+          <p>从这台电脑的 .codex 和 CODEX_HOME 读取对话。原目录保持只读，登录和配置文件不会导入。</p>
+          <section class="wl-source-row"><b id="wl-import-title">导入原有对话</b><button id="wl-import-toggle" role="switch" aria-checked="true" aria-labelledby="wl-import-title" class="wl-switch" type="button"><span></span></button></section>
+          <section id="wl-import-summary" class="wl-history-info" role="status"></section>
+          <section class="wl-source-row"><button type="button" class="wl-text" id="wl-import-choose">选择历史目录…</button><button type="button" class="wl-text" id="wl-import-reset">移除手选目录</button><button type="button" class="wl-text" id="wl-import-check">重新检测</button></section>
+          <div><button type="button" id="wl-import-close" class="wl-small">返回</button><button type="button" id="wl-import-now" class="wl-primary">立即同步</button></div>
         </dialog>
         <dialog id="wl-recent-dialog" aria-labelledby="wl-recent-title">
           <h2 id="wl-recent-title">本机对话</h2>

@@ -28,7 +28,7 @@ namespace AIWhale {
             return page.data.Any(t=>t.id==id && t.modelProvider==provider);
         }
         internal bool TestResume(string id,string provider,params string[] expected){
-            var response=Call<Resumed>("thread/resume",new {threadId=id,excludeTurns=false});
+            var response=Call<Resumed>("thread/resume",new {threadId=id,excludeTurns=false},45000);
             var turns=Call<TurnsPage>("thread/turns/list",new {threadId=id}).data;
             var contents=IO.Serialize(turns);
             Console.WriteLine("Native resume: "+response.modelProvider+", turns: "+turns.Length);

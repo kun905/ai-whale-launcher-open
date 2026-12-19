@@ -19,12 +19,16 @@ namespace AIWhale {
         readonly System.Windows.Forms.Timer refresh=new System.Windows.Forms.Timer{Interval=90000};
         readonly System.Windows.Forms.Timer installWatch=new System.Windows.Forms.Timer{Interval=5500};
         StoreApp desktop=new StoreApp(),installed=new StoreApp(),unpacked=new StoreApp();
+        StoreApp localDesktop=new StoreApp();
+        readonly bool autoDiscovery;
+        string deploymentIssue;
         string signedHome,authTitle="";
         PackageStep packageProgress;
         CancellationTokenSource officialLogin,packageTask;
         CancellationTokenSource historyTask;
         string historyProgress="",historyOwner="";
         HistoryResult historyResult;
+        HistorySources.Summary historyFound;
         System.Collections.Generic.List<LocalConversation> historyChoices;
         Account account;
         CancellationTokenSource pairing;
@@ -35,7 +39,7 @@ namespace AIWhale {
         bool hasSession {get{return File.Exists(IO.SessionFile);}}
         readonly Func<StoreApp> findRegistered;
         readonly Func<StoreApp> findPortable;
-        internal MainForm():this(StoreApp.FindPackage,Packages.Portable){}
+        internal MainForm():this(StoreApp.FindPackage,Packages.Managed){autoDiscovery=true;}
         internal MainForm(Func<StoreApp> registered,Func<StoreApp> portable){
             findRegistered=registered;
             findPortable=portable;
@@ -113,11 +117,13 @@ namespace AIWhale {
         void Render(){
             Send("state",new {
                 version=Ready?desktop.Version:null,portable=Updates.IsPortable,latest,updateLabel,checking,probing,probeIssue,
-                msix=installed.Version,unpacked=unpacked.Version,channel=desktop.Portable?"portable":"msix",
+                msix=installed.Version,unpacked=unpacked.Version,channel=desktop.Channel,deploymentIssue,pendingPackage=Packages.HasPending,
+                localVersion=localDesktop.Version,localName=localDesktop.PathName==null?null:Path.GetFileName(localDesktop.PathName),
                 authTitle,packageProgress,verified=signedHome!=null && prefs.SelectedHome()==signedHome,
                 busy,account=Ready?account:null,code,connected=Ready && hasSession,provider,mode=prefs.mode,dark=prefs.dark,
                 defaultSummary=Ready && prefs.mode=="direct"?prefs.defaultSummary:null,
-                historySync=prefs.historySync,historyProgress,
+                historySync=prefs.historySync,historyProgress,historyFound,canUndoRelay=prefs.mode=="relay" && Provider.CanUndo,
+                historyOriginals=prefs.importOriginals,customSource=!String.IsNullOrEmpty(prefs.historyFolder),
                 history=Ready && historyOwner==prefs.ActiveHome()?historyResult:null,
                 language=Ready?Language.Status(prefs.ActiveHome()):null,toolProgress,
                 profiles=Ready && prefs.mode=="direct"?prefs.profiles:new System.Collections.Generic.List<Profile>(),selected=Ready?prefs.selected:""

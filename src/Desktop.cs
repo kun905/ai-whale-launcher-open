@@ -10,9 +10,11 @@ using System.Runtime.InteropServices;
 using Tomlyn.Model;
 
 namespace AIWhale {
-    internal sealed class StoreApp {
+    internal sealed partial class StoreApp {
         internal string Version, PathName, CLI;
-        internal bool Portable,External;
+        internal bool Portable,External,SeparateCli;
+        internal string Channel {get{return External?"local":Portable?"portable":"msix";}}
+        internal string PackageName;
         internal const string Family="OpenAI.Codex_2p2nqsd0c76g0";
         internal const string StoreURL="ms-windows-store://pdp/?ProductId=9PLM9XGG6VKS";
         internal const string StoreWeb="https://get.microsoft.com/installer/download/9PLM9XGG6VKS";
@@ -23,15 +25,16 @@ namespace AIWhale {
 
         internal static StoreApp Find(string channel=null) {
             var msix=FindPackage();
-            if(channel!="portable" && msix.Version!=null)return msix;
+            if(channel!="portable" && channel!="local" && msix.Version!=null)return msix;
             var portable=Packages.Portable();
             return portable.Version!=null?portable:msix;
         }
         internal string Stamp(){
             if(Version==null || PathName==null || CLI==null)return "";
             try {
-                string stamp=PathName+"|"+Version;
-                foreach(string file in new[]{PathName,CLI,Path.Combine(Path.GetDirectoryName(CLI),"app.asar")}){
+                string stamp=PathName+"|"+Version+"|"+CLI;
+                var resources=SeparateCli?Path.Combine(Path.GetDirectoryName(PathName),"resources"):Path.GetDirectoryName(CLI);
+                foreach(string file in new[]{PathName,CLI,Path.Combine(resources,"app.asar")}){
                     var info=new FileInfo(file);
                     if(!info.Exists || info.Length==0)return "";
                     stamp+="|"+info.Length+":"+info.LastWriteTimeUtc.Ticks;
@@ -40,6 +43,18 @@ namespace AIWhale {
             }catch{return "";}
         }
         internal void CheckReady(){
+            try{CheckCurrent();return;}
+            catch(Exception){
+                if(Portable || SeparateCli || String.IsNullOrEmpty(PackageName))throw;
+                var secondary=Packages.DesktopCli();
+                if(secondary==null || String.Equals(CLI,secondary,StringComparison.OrdinalIgnoreCase))throw;
+                string previous=CLI;
+                CLI=secondary;SeparateCli=true;
+                try{CheckCurrent();}
+                catch{CLI=previous;SeparateCli=false;throw;}
+            }
+        }
+        void CheckCurrent(){
             if(Stamp()=="")throw new Notice("Codex 文件不完整，请重新安装或选择另一个版本。");
             Packages.RequireTrusted(this);
             var home=IO.Data("Check");
@@ -58,35 +73,31 @@ namespace AIWhale {
                     throw new Notice("Codex 命令行程序无法运行，请重新安装或切换版本。");
             }
         }
-        internal static StoreApp FindPackage() {
+        static StoreApp Registered(string family) {
             uint count=0,size=0;
-            int status=GetPackagesByPackageFamily(Family,ref count,null,ref size,IntPtr.Zero);
+            int status=GetPackagesByPackageFamily(family,ref count,null,ref size,IntPtr.Zero);
             var app=new StoreApp();
             if(status!=122 || count==0 || size>65536 || count>64)return app;
             IntPtr buffer=Marshal.AllocHGlobal((int)size*2);
             try {
                 var names=new IntPtr[count];
-                if(GetPackagesByPackageFamily(Family,ref count,names,ref size,buffer)!=0)return app;
+                if(GetPackagesByPackageFamily(family,ref count,names,ref size,buffer)!=0)return app;
                 foreach(var ptr in names) {
                     var full=Marshal.PtrToStringUni(ptr);
-                    var match=Regex.Match(full??"",@"^OpenAI\.Codex_([0-9.]+)_(x64|arm64|x86)__2p2nqsd0c76g0$");
+                    var identity=family.Split('_')[0];
+                    var match=Regex.Match(full??"",@"\A"+Regex.Escape(identity)+@"_([0-9.]+)_(x64|arm64|x86)__2p2nqsd0c76g0\z",RegexOptions.IgnoreCase);
                     if(!match.Success)continue;
                     uint n=32768;
                     var path=new StringBuilder((int)n);
                     if(GetPackagePathByFullName(full,ref n,path)!=0)continue;
-                    string bin=Path.Combine(path.ToString(),"app");
-                    var exe=new string[]{"ChatGPT.exe","Codex.exe"}.Select(f=>Path.Combine(bin,f)).FirstOrDefault(File.Exists);
-                    if(exe==null)continue;
-                    if(app.Version!=null && new System.Version(app.Version)>=new System.Version(match.Groups[1].Value))continue;
-                    app.Version=match.Groups[1].Value;
-                    app.PathName=exe;
-                    app.CLI=Path.Combine(bin,"resources","codex.exe");
+                    var found=Packages.InstalledAt(path.ToString(),match.Groups[1].Value,identity);
+                    if(found!=null && (app.Version==null || Packages.Numeric(found.Version)>Packages.Numeric(app.Version)))app=found;
                 }
                 return app;
             } finally { Marshal.FreeHGlobal(buffer); }
         }
         internal static bool Running() {
-            foreach(string name in new string[]{"ChatGPT","Codex"}) {
+            foreach(string name in new string[]{"ChatGPT","Codex","ChatGPT (Beta)"}) {
                 foreach(var proc in Process.GetProcessesByName(name)){
                     using(proc){
                         try {
@@ -154,8 +165,25 @@ namespace AIWhale {
         internal void Start(string home,string threadId=null){
             if(PathName==null || !File.Exists(PathName)) throw new Notice("请先安装 Codex 桌面端。");
             var info=LaunchInfo(home,threadId);
-            using(var process=Process.Start(info)) {
-                if(process==null || process.WaitForExit(1600)) throw new Notice("Codex 未能在独立目录中启动，请完全退出已有桌面端后重试，或检查安装。");
+            Process started;
+            try{started=Process.Start(info);}
+            catch(System.ComponentModel.Win32Exception ex){
+                if(Portable || ex.NativeErrorCode!=5)throw;
+                var alias=PackageAlias();
+                if(alias==null)throw new Notice("Windows 拒绝直接启动商店版，请检查 Codex 应用执行别名，或选择便携版。");
+                info.FileName=alias;
+                started=Process.Start(info);
+            }
+            using(var process=started) {
+                if(process!=null && !process.WaitForExit(1600))return;
+                // An Electron launcher may hand off to a new GUI process.
+                if(process!=null && process.ExitCode==0){
+                    for(int i=0;i<12;i++){
+                        if(RunningDesktops().Any(path=>String.Equals(path,PathName,StringComparison.OrdinalIgnoreCase)))return;
+                        System.Threading.Thread.Sleep(250);
+                    }
+                }
+                throw new Notice("Codex 未能在独立目录中启动，请完全退出已有桌面端后重试，或检查安装。");
             }
         }
     }

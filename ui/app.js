@@ -38,7 +38,7 @@ bind('theme',()=>post('theme'))
 bind('direct',()=>post('mode','direct'));bind('relay',()=>post('mode','relay'))
 function installer(open=true){
   showInstaller=open
-  if(open)channel=state.channel||'msix'
+  if(open)channel=state.channel==='portable'?'portable':'msix'
   draw()
 }
 function showProgress(step){
@@ -62,6 +62,12 @@ function showProgress(step){
 }
 function drawPackages(){
   const first=!state.version,progress=state.packageProgress,working=!!progress||state.probing
+  const local=state.localVersion
+  hide('use-local',!local||state.channel==='local'&&!first)
+  label('local-version',(state.localName||'Codex')+' · '+(local||''))
+  label('locate-label',first?'已安装 Codex？':state.channel==='local'?'更换本机程序':'使用已有版本')
+  for(const id of ['locate-file','locate-folder','use-local','appinstaller','retry-msix','registration-detect','pending'])$(id).disabled=!!state.busy
+  hide('pending',!state.pendingPackage||channel!=='msix')
   const open=first||showInstaller||!!progress
   hide('main',open);hide('installer',!open)
   $('install').setAttribute('aria-expanded',String(open))
@@ -74,8 +80,8 @@ function drawPackages(){
     showProgress(progress||{phase:'check',detail:'正在确认桌面端和命令行程序可用'})
     return
   }
-  label('install-title',!first?'安装与更新':state.probeIssue?'需要修复 Codex':'先安装 Codex')
-  label('install-intro',state.probeIssue||(!first?'选择要安装、更新或使用的版本':'安装完成并检测通过后，就可以登录账号。'))
+  label('install-title',!first?'安装与更新':state.probeIssue?'需要检查 Codex':'连接或安装 Codex')
+  label('install-intro',state.probeIssue||(!first?'选择要安装、更新或使用的版本':'可以使用已有程序，也可以在下方安装新版本。'))
   const box=$('packages')
   box.replaceChildren()
   for(const [key,title,subtitle,version] of [
@@ -98,13 +104,34 @@ function drawPackages(){
   label('use-package',channel==='msix'?'使用 MSIX 版':'使用便携版')
   label('start-install',installed?'检查并更新':'安装 Codex')
   label('source',installed?'检测官方版本，更新前请退出 Codex':'OpenAI 官方来源 · Windows x64 · 约 745 MB')
-  for(const id of ['local','store','start-install','use-package','detect','close-installer'])$(id).disabled=state.busy
+  for(const id of ['local','store','locate','start-install','use-package','detect','close-installer'])$(id).disabled=state.busy
 }
 bind('install',()=>installer())
 bind('close-installer',()=>installer(false))
 bind('start-install',()=>post('install',channel))
 bind('use-package',()=>post('channel',channel))
 bind('local',()=>post('install','local-'+channel))
+function openLocate(problem=''){
+  hide('locate-note',!problem)
+  label('locate-note',problem)
+  if(!$('locate-dialog').open)$('locate-dialog').showModal()
+}
+bind('locate',()=>openLocate())
+bind('locate-close',()=>$('locate-dialog').close())
+for(const kind of ['file','folder'])bind('locate-'+kind,()=>{
+  $('locate-dialog').close()
+  post('locate',kind)
+})
+bind('use-local',()=>{$('locate-dialog').close();post('channel','local')})
+function openRegistration(message){
+  label('registration-reason',message||'发现之前保留的安装包。可以直接继续，无需重新下载。')
+  if(!$('registration-dialog').open)$('registration-dialog').showModal()
+}
+bind('pending',()=>openRegistration(state.deploymentIssue))
+bind('registration-close',()=>$('registration-dialog').close())
+bind('registration-detect',()=>{$('registration-dialog').close();post('detect')})
+bind('appinstaller',()=>{$('registration-dialog').close();post('install','system')})
+bind('retry-msix',()=>{$('registration-dialog').close();post('install','retry')})
 bind('detect',()=>post('detect'))
 bind('stop-download',()=>post('cancel'))
 bind('store',()=>confirmAction('使用 Microsoft Store？','将使用 Windows 应用安装程序安装或更新 Codex。继续即表示接受商店来源和应用许可协议。','继续',()=>post('install','store')))
@@ -121,6 +148,24 @@ function openHistory(){
   if(!$('history-dialog').open)$('history-dialog').showModal()
   $('history-close').focus()
 }
+function readSource(value){
+  if(state.busy||!historyEnabled())return
+  historyProblem=''
+  $('import-summary').dataset.alert='false'
+  label('import-summary','正在检查本机对话文件…')
+  post('history-source',value)
+}
+bind('history-folders',()=>{
+  $('history-dialog').close()
+  $('source-dialog').showModal()
+  readSource('check')
+})
+bind('import-close',()=>{$('source-dialog').close();openHistory()})
+bind('import-toggle',()=>readSource(state.historyOriginals===false?'on':'off'))
+bind('import-choose',()=>readSource('choose'))
+bind('import-check',()=>readSource('check'))
+bind('import-reset',()=>readSource('reset'))
+bind('import-now',()=>{$('source-dialog').close();post('history-now')})
 bind('history-quick',openHistory)
 bind('history-details',openHistory)
 bind('history-close',()=>$('history-dialog').close())
@@ -131,7 +176,7 @@ bind('history-now',()=>{
 })
 bind('history-stop',()=>post('cancel'))
 $('history-running').addEventListener('cancel',e=>{e.preventDefault();post('cancel')})
-let recent=[],recentPage=0
+let recent=[],recentPage=0,historyProblem=''
 bind('history-list',()=>{
   $('history-dialog').close()
   post('history-list')
@@ -179,6 +224,7 @@ $('recent-dialog').addEventListener('close',()=>{
 })
 bind('scan',()=>{if(markets)drawMarkets(null);else post('scan')})
 bind('restore',()=>confirmAction('恢复官方提供商？','只移除本工具写入默认配置的 AI Whale 设置。请先退出 Codex。','恢复配置',()=>post('restore')))
+bind('undo-relay',()=>confirmAction('撤销中转配置重建？','将恢复重建前的中转配置。旧设置可能让 Codex 再次无法启动。请先完全退出 Codex。','撤销重建',()=>post('undo-relay')))
 bind('update',()=>post('check'));bind('check',()=>post('check'));bind('releases',()=>post('releases'))
 bind('upgrade',()=>confirmAction('下载 '+state.latest+'？','将核验发布签名和文件完整性。下载完成后请退出启动器，'+(state.portable?'解压新版便携包到新目录。':'运行新版安装包完成更新。'),'下载更新',()=>post('download')))
 bind('refresh',()=>post('refresh'));bind('devices',()=>post('devices'))
@@ -346,7 +392,7 @@ function drawMarkets(list){
 function drawHistory(s,scope){
   const on=historyEnabled(), result=s.history, warning=!!(on&&result?.warnings)
   const canSync=canReadHistory(s)
-  const status=on?(result?.summary||'启动前同步官方和中转账号的历史'):'已关闭 · 保留各账号现有记录'
+  const status=on?(result?.summary||(s.historyOriginals===false?'启动前同步官方和中转账号的历史':'含原 Codex 历史 · 管理来源')):'已关闭 · 保留各账号现有记录'
   $('history-toggle').setAttribute('aria-checked',String(on))
   $('history-toggle').disabled=!!s.busy
   $('history-toggle').title=on?'关闭本机对话同步':'开启本机对话同步'
@@ -355,10 +401,25 @@ function drawHistory(s,scope){
   label('history-label',warning?'查看同步详情':on?'本机历史同步已开':'本机历史同步已关')
   $('history-quick').title=on?'只在本机合并。继续对话时会使用当前服务商。':'在本机工具中管理对话同步'
   label('official-help',on?'各账号独立登录，共用本机对话':'每个账号的登录信息独立保存')
-  label('sync-mode',on?'已开启。启动前，自动将这台电脑上启动器各账号的历史同步到「'+scope+'」。':'已关闭。开启后，下次启动前会自动同步官方和 AI Whale 账号的本机对话。')
+  const originals=s.historyOriginals!==false
+  label('sync-mode',on?'启动前同步到「'+scope+'」。'+(originals?'包含原 Codex 和启动器各账号的对话。':'仅同步启动器账号之间的对话。'):'已关闭。下次开启后，将在启动前自动同步本机对话。')
+  const found=s.historyFound
+  hide('history-folders',!on)
+  $('history-folders').disabled=!!s.busy
+  label('history-source-label',!originals?'原 Codex 导入已关':found?'原目录找到 '+found.found+' 条':result?.originals!=null?'原目录找到 '+result.originals+' 条':'原 Codex 历史 · 已开')
+  $('import-toggle').setAttribute('aria-checked',String(originals))
+  $('import-toggle').disabled=!!s.busy
+  hide('import-reset',!s.customSource)
+  for(const id of ['import-choose','import-reset','import-check'])$(id).disabled=!!s.busy||!originals
+  $('import-now').disabled=!!s.busy || !canSync || !originals
+  const countText=found?.found?'已找到 '+found.found+' 条对话，来自 '+found.roots+' 个目录。':'没有找到记录。可选择原 .codex 或 sessions 文件夹。'
+  label('import-summary',historyProblem||(!originals?'已关闭原目录导入。现有副本会保留。':s.busy?'正在检查本机对话文件…':countText+
+    (s.customSource?'\n已包含手选目录。':'')+(found?.skipped?'\n部分目录不可读取，请检查权限。':'')+
+    (!canSync?'\n请先登录要同步到的账号。':'')))
   const lines=[]
   if(on&&result){
-    lines.push('新增 '+result.added+' 条，更新 '+result.updated+' 条')
+    if(result.scanned===0)lines.push('没有找到对话，请在下方检查历史来源。')
+    else lines.push((result.available!=null?'已有 '+result.available+' 条 · ':'')+'新增 '+result.added+' 条 · 更新 '+result.updated+' 条')
     if(result.conflicts)lines.push(result.conflicts+' 条存在不同分支，已保留各自版本。')
     if(result.skipped)lines.push(result.skipped+' 项暂不支持或正在使用，已跳过。')
     if(result.pending)lines.push(result.pending+' 项尚未确认，请退出 Codex 后重试。')
@@ -378,6 +439,7 @@ function drawHistory(s,scope){
   const running=$('history-running')
   if(s.historyProgress){
     if($('history-dialog').open)$('history-dialog').close()
+    if($('source-dialog').open)$('source-dialog').close()
     label('history-working',s.historyProgress)
     if(!running.open)running.showModal()
   }else if(running.open)running.close()
@@ -406,11 +468,13 @@ function draw(){
   document.documentElement.style.colorScheme=s.dark?'dark':'light'
   $('theme').setAttribute('aria-label',s.dark?'切换到浅色模式':'切换到深色模式')
   pressed($('direct'),!relay);pressed($('relay'),relay)
-  label('version',s.version?'Windows · '+(s.channel==='portable'?'便携版':'MSIX')+' '+s.version:'Windows · 尚未安装')
+  label('version',s.version?'Windows · '+(s.channel==='local'?'本机':s.channel==='portable'?'便携版':'MSIX')+' '+s.version:'Windows · 尚未安装')
   label('install',s.version?'安装与更新':'安装 Codex')
   drawPackages()
   $('restore').title='可移除旧版写入默认目录的 AI Whale 设置'
   hide('restore',s.provider!=='relay')
+  hide('undo-relay',!s.canUndoRelay)
+  $('undo-relay').disabled=!!s.busy
   label('update-label',(s.portable?'便携版':'安装版')+' · '+s.updateLabel)
   hide('banner',!s.latest)
   hide('update',!!s.latest)
@@ -472,6 +536,7 @@ bridge.addEventListener('message',e=>{
       if($('dialog').open)$('dialog').close()
       if($('history-dialog').open)$('history-dialog').close()
       if($('recent-dialog').open)$('recent-dialog').close()
+      if($('source-dialog').open)$('source-dialog').close()
     }
     if(state && ((!state.version&&data.version) || (state.channel!==data.channel&&data.version))){
       showInstaller=false;page(false)
@@ -484,6 +549,20 @@ bridge.addEventListener('message',e=>{
     showProgress(data)
   }
   if(type==='tip')tip(data)
+  if(type==='repair-choice' && state.mode==='relay')confirmAction('重建中转启动配置？','原配置无法安全合并。确认后先加密备份，再重建 AI Whale 独立目录的 config.toml。该目录的自定义设置会重置，对话和官方账号保持不变。可在本机工具撤销。','备份并重建',()=>post('rebuild-relay'))
+  if(type==='installed'){
+    showInstaller=false;channel=data==='portable'?'portable':'msix'
+    for(const id of ['locate-dialog','registration-dialog'])if($(id).open)$(id).close()
+    page(false)
+    if(state?.version)draw()
+  }
+  if(type==='install-error')openRegistration(data)
+  if(type==='locate-error')openLocate(data)
+  if(type==='history-problem'){
+    historyProblem=data
+    label('import-summary',data)
+    $('import-summary').dataset.alert='true'
+  }
   if(type==='history-list' && state?.version && historyEnabled() && canReadHistory(state)){
     recent=data;recentPage=0
     if($('history-running').open)$('history-running').close()

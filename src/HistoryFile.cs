@@ -15,7 +15,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace AIWhale {
     internal sealed class HistoryFile {
-        internal string Key,Home,PathName,Id;
+        internal string Key,Home,PathName,Id,ReadOnlyRoot;
         internal long Length,Modified;
         internal bool Archived,Compressed;
         internal bool Target;
@@ -33,15 +33,16 @@ namespace AIWhale {
         [DllImport("kernel32.dll",SetLastError=true)]
         static extern bool GetFileInformationByHandle(SafeFileHandle file,out FileIdentity info);
 
-        internal static void ValidatePath(string file){
-            Provider.CheckDirectory(Path.GetDirectoryName(file));
+        internal static void ValidatePath(string file,string readOnlyRoot=null){
+            HistorySources.CheckDirectory(readOnlyRoot,Path.GetDirectoryName(file));
             try{
                 var attr=File.GetAttributes(file);
                 if((attr&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)throw new InvalidDataException();
             }catch(FileNotFoundException){}catch(DirectoryNotFoundException){}
         }
-        internal static FileStream Open(string file,bool allowReplace=false){
-            ValidatePath(file);
+        internal static FileStream Open(string file,bool allowReplace=false,string readOnlyRoot=null){
+            if(allowReplace && readOnlyRoot!=null)throw new InvalidDataException();
+            ValidatePath(file,readOnlyRoot);
             var stream=new FileStream(file,FileMode.Open,FileAccess.Read,allowReplace?FileShare.Read|FileShare.Delete:FileShare.Read,65536,FileOptions.SequentialScan);
             try{
                 FileIdentity info;
@@ -50,12 +51,12 @@ namespace AIWhale {
             }catch{stream.Dispose();throw;}
         }
         internal void CheckUnchanged(){
-            ValidatePath(PathName);
+            ValidatePath(PathName,ReadOnlyRoot);
             var info=new FileInfo(PathName);
             if(!info.Exists || info.Length!=Length || info.LastWriteTimeUtc.Ticks!=Modified)throw new IOException();
         }
         internal void Refresh(){
-            ValidatePath(PathName);
+            ValidatePath(PathName,ReadOnlyRoot);
             var info=new FileInfo(PathName);
             Length=info.Length;
             Modified=info.LastWriteTimeUtc.Ticks;
@@ -85,11 +86,11 @@ namespace AIWhale {
         }
         internal IEnumerable<byte[]> Read(string provider,CancellationToken cancel){
             CheckUnchanged();
-            using(var file=Open(PathName))
+            using(var file=Open(PathName,false,ReadOnlyRoot))
             using(var decoder=Compressed?new HistoryZstd(file):null){
                 bool first=true;
                 foreach(var line in Lines((Stream)decoder??file,cancel)){
-                    yield return Map(line,first,Id,provider,Target);
+                    yield return Map(line,first,Id,provider,Target,ReadOnlyRoot!=null);
                     first=false;
                 }
                 if(first)throw new InvalidDataException();
@@ -100,10 +101,11 @@ namespace AIWhale {
         // Never perform string substitution on message content, instructions,
         // user/creator IDs, tools or workspaces. Source JSON formatting matters:
         // Codex stores byte offsets into the local file for paginated threads.
-        internal static byte[] Map(byte[] bytes,bool first,string id,string provider,bool target){
+        internal static byte[] Map(byte[] bytes,bool first,string id,string provider,bool target,bool original=false){
+            if(original && target)throw new InvalidDataException();
             var text=IO.Utf8.GetString(bytes);
             string kind=null,subtype=null,metaId=null,settingsId=null;
-            int metaAt=-1,settingsAt=-1;
+            int metaAt=-1,settingsAt=-1,endPayload=-1;
             string old=null,restored=null;
             bool depends=false,closed=false;
             var seen=new HashSet<string>();
@@ -113,6 +115,7 @@ namespace AIWhale {
                 if(!reader.Read() || reader.TokenType!=JsonToken.StartObject)throw new InvalidDataException();
                 while(reader.Read()){
                     if(reader.Depth==0 && reader.TokenType==JsonToken.EndObject)closed=true;
+                    if(reader.Depth==1 && reader.TokenType==JsonToken.EndObject && reader.Path=="payload")endPayload=reader.LinePosition;
                     if(reader.TokenType==JsonToken.Comment || reader.TokenType==JsonToken.Undefined ||
                        reader.TokenType==JsonToken.StartConstructor)throw new InvalidDataException();
                     if(reader.TokenType!=JsonToken.PropertyName || reader.Depth>3)continue;
@@ -142,20 +145,26 @@ namespace AIWhale {
                 // rollout. Leave those graphs intact rather than flattening them.
                 if(depends || !String.Equals(metaId,id,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
                 if(metaAt<0){
+                    // Some older local rollouts omitted the default provider.
+                    // Add it only in our copy, never in the original file.
+                    if(original && endPayload>0 && endPayload<=text.Length && text[endPayload-1]=='}' &&
+                        (provider=="openai" || provider==Provider.Id))
+                        return IO.Utf8.GetBytes(text.Insert(endPayload-1,",\"model_provider\":\""+provider+"\""));
                     if(provider=="openai")return bytes;
                     throw new InvalidDataException();
                 }
-                return Rewrite(bytes,text,metaAt,old,provider,target);
+                return Rewrite(bytes,text,metaAt,old,provider,target,original);
             }
             if(kind=="event_msg" && subtype=="thread_settings_applied"){
                 if(settingsId!=null && !String.Equals(settingsId,id,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
                 if(settingsAt<0)throw new InvalidDataException();
-                return Rewrite(bytes,text,settingsAt,restored,provider,target);
+                return Rewrite(bytes,text,settingsAt,restored,provider,target,original);
             }
             return bytes;
         }
-        static byte[] Rewrite(byte[] input,string text,int end,string before,string after,bool target){
-            if(before!="openai" && before!=Provider.Id)throw new InvalidDataException();
+        static byte[] Rewrite(byte[] input,string text,int end,string before,string after,bool target,bool original){
+            if(before!="openai" && before!=Provider.Id && !(original &&
+                System.Text.RegularExpressions.Regex.IsMatch(before??"",@"\A[a-zA-Z0-9_.-]{1,96}\z")))throw new InvalidDataException();
             if(before==after)return input;
             if(target || (after!="openai" && after!=Provider.Id))throw new InvalidDataException();
             int start=end-before.Length-2;

@@ -54,6 +54,19 @@ namespace AIWhale {
                 }
             }
         }
+        sealed class RepairRequired : Exception {}
+        string repairDigest;
+        void PrepareLaunch(string home,bool relay){
+            try{Provider.PrepareHome(home,relay);}
+            catch(Notice){
+                if(!relay || home!=IO.Data("Relay"))throw;
+                Provider.CheckDirectory(home);
+                var existing=new Provider(home);
+                if(existing.State()!="external")throw;
+                repairDigest=IO.Hash(existing.Read());
+                throw new RepairRequired();
+            }
+        }
         async Task Start(LocalConversation choice=null){
             if(!Ready)throw new Notice("请先安装 Codex 桌面端。");
             bool relay=prefs.mode=="relay";
@@ -78,7 +91,7 @@ namespace AIWhale {
                 signedHome=home;
             }
             StoreApp.RequireClosed();
-            Provider.PrepareHome(home,relay);
+            PrepareLaunch(home,relay);
             string syncMessage="";
             if(prefs.historySync){
                 syncMessage=await SyncHistory(false);
@@ -88,6 +101,7 @@ namespace AIWhale {
                     if(IsDisposed)return;
                 }
                 StoreApp.RequireClosed();
+                if(relay && new Provider(home).State()!="relay")PrepareLaunch(home,true);
                 if(desktop.Stamp()!=visibleStamp || new Provider(home).State()!=(relay?"relay":"direct"))
                     throw new Notice("启动期间桌面端或账号配置发生变化，请重新检查后启动。");
             }
@@ -103,11 +117,12 @@ namespace AIWhale {
                     throw new Notice("请先登录要同步到的账号。");
                 StoreApp.RequireClosed();
                 await Task.Run(()=>Packages.RequireTrusted(desktop));
-                Provider.PrepareHome(home,prefs.mode=="relay");
+                PrepareLaunch(home,prefs.mode=="relay");
             }
             using(var stop=new System.Threading.CancellationTokenSource()){
                 historyTask=stop;historyProgress="正在检查本机对话…";
                 historyOwner=home;historyResult=null;
+                historyFound=null;
                 Render();
                 IProgress<string> updates=new Progress<string>(value=>{
                     if(IsDisposed || historyTask!=stop || stop.IsCancellationRequested)return;
@@ -156,6 +171,25 @@ namespace AIWhale {
             }
             Send("history-list",historyChoices.Select(x=>new{x.id,x.title,x.date}).ToArray());
         }
+        async Task InspectHistory(string value){
+            if(!prefs.historySync)return;
+            if(value=="choose"){
+                var choice=LocalPicker.Directory(this,"选择原 Codex 的 .codex 或 sessions 文件夹",Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+                if(choice==null)return;
+                prefs.SetHistorySource(true,HistorySources.Selected(choice));
+            }else if(value=="reset")prefs.SetHistorySource(true,null);
+            else if(value=="off" || value=="on")prefs.SetHistorySource(value=="on",prefs.historyFolder);
+            else if(value!="check")return;
+            if(value!="check"){historyResult=null;historyOwner="";}
+            historyFound=null;
+            if(prefs.importOriginals){
+                using(var stop=new System.Threading.CancellationTokenSource()){
+                    historyTask=stop;
+                    try{historyFound=await Task.Run(()=>HistorySources.Inspect(prefs,stop.Token));}
+                    finally{historyTask=null;}
+                }
+            }
+        }
         async void Receive(object sender,CoreWebView2WebMessageReceivedEventArgs args){
             if(args.Source!="about:blank")return;
             Request r;
@@ -193,14 +227,17 @@ namespace AIWhale {
                 if(busy || !initialized)return;
                 var choices=historyChoices;
                 historyChoices=null;
+                var digest=repairDigest;repairDigest=null;
                 busy=true;owns=true;Render();
                 if(r.action=="detect"){await Recheck();return;}
+                if(r.action=="locate"){await SelectDesktop(r.value);return;}
                 if(r.action=="install"){await InstallDesktop(r.value);return;}
                 if(r.action=="channel"){
-                    if(r.value!="msix" && r.value!="portable")return;
+                    if(r.value!="msix" && r.value!="portable" && r.value!="local")return;
                     await Probe(true,r.value);
                     await ResumeAccount();
-                    Tip("已选择 "+(desktop.Portable?"便携版":"MSIX 版")+"。下次启动生效。");
+                    Send("installed",desktop.Channel);
+                    Tip("已选择 "+(desktop.External?"本机已有版本":desktop.Portable?"便携版":"MSIX 版")+"。下次启动生效。");
                     return;
                 }
                 if(r.action!="download"){
@@ -251,6 +288,17 @@ namespace AIWhale {
                         if(account.group_id!=gid)throw new Notice("分组已变动，请核对最新结果。");
                         Tip("本机已换组，从下一次请求开始按新分组计费。");break;
                     case "launch":await Start();break;
+                    case "rebuild-relay":
+                        if(prefs.mode!="relay" || digest==null)return;
+                        StoreApp.RequireClosed();
+                        new Provider(prefs.ActiveHome()).Rebuild(digest);
+                        Tip("已备份并重建中转配置，可以再次启动 Codex。");
+                        break;
+                    case "undo-relay":
+                        if(prefs.mode!="relay")return;
+                        StoreApp.RequireClosed();
+                        new Provider(prefs.ActiveHome()).UndoRebuild();
+                        Tip("已恢复重建前的中转配置。");break;
                     case "history-list":await BrowseHistory();break;
                     case "history-open":
                         var choice=choices==null?null:choices.FirstOrDefault(x=>x.id==r.value);
@@ -260,7 +308,12 @@ namespace AIWhale {
                     case "history-sync":
                         if(r.value!="on" && r.value!="off")return;
                         prefs.SetHistorySync(r.value=="on");
+                        historyFound=null;historyResult=null;
                         Tip(prefs.historySync?"下次启动前会同步本机账号的对话。":"已关闭自动同步，已同步的对话会保留。");
+                        break;
+                    case "history-source":
+                        try{await InspectHistory(r.value);}
+                        catch(Notice e){Send("history-problem",e.Message);}
                         break;
                     case "history-now":
                         if(prefs.historySync)Tip(await SyncHistory(true));
@@ -284,7 +337,8 @@ namespace AIWhale {
                         Tip("下载已验证。请退出启动器，再打开新版安装包或解压便携版。");
                         break;
                 }
-            }catch(OperationCanceledException){Tip("已取消操作。");}
+            }catch(RepairRequired){Send("repair-choice",true);}
+            catch(OperationCanceledException){Tip("已取消操作。");}
             catch(Notice ex){Tip(ex.Message);}
             catch(Exception){Tip("操作未完成，请检查网络、目录权限和应用状态。");}
             finally {if(owns){busy=false;Render();}}

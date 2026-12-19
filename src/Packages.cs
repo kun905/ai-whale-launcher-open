@@ -66,26 +66,16 @@ namespace AIWhale {
             if((File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)throw new Notice("安装位置包含链接，请检查本机目录。");
         }
         static StoreApp At(string dir,string version,bool external){
-            if(!Directory.Exists(dir))return null;
-            RejectLink(dir);
-            string bin=Path.Combine(dir,"app");
-            if(!Directory.Exists(bin))return null;
-            RejectLink(bin);
-            var exe=new[]{"ChatGPT.exe","Codex.exe"}.Select(n=>Path.Combine(bin,n)).FirstOrDefault(File.Exists);
-            string cli=Path.Combine(bin,"resources","codex.exe");
-            if(exe==null || !File.Exists(cli) || !File.Exists(Path.Combine(bin,"resources","app.asar")))return null;
-            RejectLink(exe);RejectLink(cli);RejectLink(Path.GetDirectoryName(cli));RejectLink(Path.Combine(bin,"resources","app.asar"));
-            if(external){
-                var manifest=Path.Combine(dir,"AppxManifest.xml");
-                if(File.Exists(manifest) && new FileInfo(manifest).Length<524288)version=Identity(File.ReadAllBytes(manifest));
-                else {
-                    var meta=FileVersionInfo.GetVersionInfo(exe);
-                    version=String.Join(".",meta.FileMajorPart,meta.FileMinorPart,meta.FileBuildPart,meta.FilePrivatePart);
-                }
-            }
-            return new StoreApp{Version=Numeric(version).ToString(),PathName=exe,CLI=cli,Portable=true,External=external};
+            var found=InstalledAt(dir,version,null);
+            if(found!=null)found.External=external;
+            return found;
         }
         internal static StoreApp Portable(){
+            var managed=Managed();
+            if(managed.Version!=null)return managed;
+            return FindLocal(null,new StoreApp());
+        }
+        internal static StoreApp Managed(){
             try {
                 if(File.Exists(Pointer)){
                     RejectLink(Root);RejectLink(Pointer);
@@ -96,14 +86,15 @@ namespace AIWhale {
                         if(owned!=null)return owned;
                     }
                 }
-                var cam=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Codex");
-                var other=At(cam,null,true);
-                if(other!=null)return other;
             } catch(Exception){}
             return new StoreApp();
         }
         internal static void RequireTrusted(StoreApp app){
-            if(app.Portable && !VerifyPrograms(app))throw new Notice("未能验证便携版的 OpenAI 签名，请用官方 MSIX 重新安装。");
+            if(app.SeparateCli && (!String.Equals(app.CLI,DesktopCli(),StringComparison.OrdinalIgnoreCase) ||
+                !WindowsOperation(app.CLI,"$sig=Get-AuthenticodeSignature -LiteralPath $env:WHALE_PACKAGE_PATH;"+
+                    "if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=\"OpenAI OpCo, LLC\", O=\"OpenAI OpCo, LLC\",'){exit 2}",60000)))
+                throw new Notice("无法验证商店版命令行组件的签名。请从商店更新 Codex。");
+            if(app.Portable && !VerifyPrograms(app))throw new Notice("未能确认桌面程序和命令行程序的 OpenAI 签名。请选用未修改的官方 Codex。");
         }
         // MSIX stores URI-escaped names in the ZIP. BlockMap contains the
         // logical Windows paths (e.g. @oai). Ported from Codex App Manager.
@@ -186,6 +177,7 @@ namespace AIWhale {
             }catch{}
         }
         internal static string Install(bool portable,string current,string local,CancellationToken cancel,IProgress<PackageStep> progress) {
+            Provider.CheckDirectory(Root);
             Directory.CreateDirectory(Root);
             RejectLink(Root);
             var stage=Path.Combine(Root,"stage-"+Guid.NewGuid().ToString("N"));
@@ -198,6 +190,12 @@ namespace AIWhale {
                     try {meta=Latest(cancel);}
                     catch(Exception){cancel.ThrowIfCancellationRequested();}
                     if(current!=null && meta!=null && Numeric(current)>=Numeric(meta.Version))return "已是最新版本 "+current+"。";
+                    if(!portable && HasPending && meta!=null){
+                        string cached=null;
+                        try{cached=PendingVersion();}catch(Exception){/* obtain a fresh signed package below */}
+                        if(cached!=null && Numeric(cached)==Numeric(meta.Version))
+                            return ContinueDeployment(cached,cancel,progress);
+                    }
                     progress.Report(PackageStep.Download(0,meta==null?0:meta.Length));
                     Download(meta,file,cancel,progress);
                 }else{
@@ -212,44 +210,40 @@ namespace AIWhale {
                 }
                 cancel.ThrowIfCancellationRequested();
                 progress.Report(new PackageStep("verify","正在核对发布者和 Windows 数字签名"));
+                string version;
                 using(var source=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
                     VerifyPackage(file);
                     cancel.ThrowIfCancellationRequested();
                     using(var zip=new ZipArchive(source,ZipArchiveMode.Read,true)){
-                        string version;
                         var manifest=zip.GetEntry("AppxManifest.xml");
                         if(manifest==null)throw new InvalidDataException();
                         using(var xml=manifest.Open())version=Identity(Net.Read(xml,524288));
                         if(meta!=null && meta.Version!=version)throw new Notice("下载期间版本已变化，请重新检查。");
-                        if(current!=null && Numeric(current)>=Numeric(version))return "本机版本已达到或高于 "+version+"。";
-                        if(!portable){
-                            StoreApp.RequireClosed();cancel.ThrowIfCancellationRequested();
-                            progress.Report(new PackageStep("install","Windows 正在注册 MSIX 应用，请勿退出",false));
-                            if(!WindowsOperation(file,"Add-AppxPackage -Path $env:WHALE_PACKAGE_PATH -ErrorAction Stop",300000))
-                                throw new Notice("Windows 未能完成 MSIX 安装，请检查应用安装权限，或选择 Microsoft Store 或便携版。");
-                            var app=StoreApp.FindPackage();
-                            if(app.Version==null || Numeric(app.Version)<Numeric(version))throw new Notice("还未检测到新版本，请在 Windows 中检查安装状态。");
-                            return "MSIX 版已安装 · "+app.Version;
+                        if(current!=null && Numeric(current)>=Numeric(version))return "本机已有 "+current+"，已选择现有版本。";
+                        if(portable){
+                            string payload=Path.Combine(stage,"payload");
+                            Directory.CreateDirectory(payload);
+                            progress.Report(new PackageStep("extract","正在解压到本机独立目录"));
+                            Extract(zip,payload,cancel,progress);
+                            var candidate=At(payload,version,false);
+                            if(candidate==null)throw new Notice("安装包缺少桌面端或 Codex 命令行程序。");
+                            progress.Report(new PackageStep("check","正在检查 OpenAI 签名和命令行程序"));
+                            candidate.CheckReady();
+                            cancel.ThrowIfCancellationRequested();
+                            progress.Report(new PackageStep("check","正在启用已验证的便携版",false));
+                            string id=version+"-"+Guid.NewGuid().ToString("N").Substring(0,10);
+                            var destination=Path.Combine(Root,id);
+                            Directory.Move(payload,destination);
+                            // Only publish the new pointer after staging has fully succeeded.
+                            // Previous installs and user-created files are kept intact.
+                            IO.Write(Pointer,IO.Utf8.GetBytes(id));
+                            return "便携版已安装 · "+version;
                         }
-                        string payload=Path.Combine(stage,"payload");
-                        Directory.CreateDirectory(payload);
-                        progress.Report(new PackageStep("extract","正在解压到本机独立目录"));
-                        Extract(zip,payload,cancel,progress);
-                        var candidate=At(payload,version,false);
-                        if(candidate==null)throw new Notice("安装包缺少桌面端或 Codex 命令行程序。");
-                        progress.Report(new PackageStep("check","正在检查 OpenAI 签名和命令行程序"));
-                        candidate.CheckReady();
-                        cancel.ThrowIfCancellationRequested();
-                        progress.Report(new PackageStep("check","正在启用已验证的便携版",false));
-                        string id=version+"-"+Guid.NewGuid().ToString("N").Substring(0,10);
-                        var destination=Path.Combine(Root,id);
-                        Directory.Move(payload,destination);
-                        // Only publish the new pointer after staging has fully succeeded.
-                        // Previous installs and user-created files are kept intact.
-                        IO.Write(Pointer,IO.Utf8.GetBytes(id));
-                        return "便携版已安装 · "+version;
                     }
                 }
+                // Release the ZipArchive and FileStream before handing the
+                // package to Windows. AppXSVC must be free to reopen it.
+                return DeployVerified(file,version,cancel,progress);
             } catch(Notice){throw;}
             catch(PathTooLongException){throw new Notice("Windows 无法处理安装目录的长度。请改用 MSIX 版或 Microsoft Store 安装。");}
             catch(Exception){

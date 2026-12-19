@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.3-beta.2 and on the matching release page.
+Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.3-beta.3 and on the matching release page.
 
 ## CodexPlusPlus
 
@@ -21,11 +21,12 @@ Modified for AI Whale on 2026-12-19.
 | apps/codex-plus-manager/src/gateway-model.ts | src/Official.cs ports maskToken and maskEmail. Only a masked address, plan and display workspace are retained. |
 | assets/inject/renderer-inject/00-prelude.js | src/Language.cs ports the managed locale and rollback logic in syncOfficialLocaleSetting. The desktop configuration is written using Codex app-server. |
 | crates/codex-plus-core/src/plugin_marketplace.rs | src/CuratedMarket.cs ports local marketplace validation, archive staging, safe path checks and directory replacement. Uses a pinned public snapshot with hash checks and both catalogs. |
-| crates/codex-plus-data/src/provider_sync.rs | src/History.cs and src/HistoryFile.cs adapt the rollout scanner, provider metadata rewrite, progress and backup logic to separate local launcher profiles. This port compares complete records before extending a copy, retains creator fields, and uses Codex app-server for native indexing and archive operations. |
+| crates/codex-plus-core/src/app_paths.rs | src/Discovery.cs and src/Desktop.cs adapt Windows desktop and package discovery, directory selection and launch paths. |
+| crates/codex-plus-data/src/provider_sync.rs | src/History.cs, src/HistorySources.cs and src/HistoryFile.cs adapt the rollout scanner, provider metadata rewrite, progress and backup logic to separate local launcher profiles. This port compares complete records before extending a copy, retains creator fields, and uses Codex app-server for native indexing and archive operations. |
 
 ## Other components
 
-- Codex App Manager, Wangnov, commit 1d3da7d42f2191d4d4a0b40689f9f99fd386ee76. Parts of the Windows install logic were ported to C#. See licenses/Codex-App-Manager.txt.
+- Codex App Manager, Wangnov, commit 1d3da7d42f2191d4d4a0b40689f9f99fd386ee76. The Windows install logic was ported to C#. This release also adapts crates/codex-win-engine/src/sys.rs and portable.rs from [61094c6](https://github.com/Wangnov/Codex-App-Manager/tree/61094c697f55a7acef5ac0de8d818bfdff3d4218) in src/Deployment.cs, src/Packages.cs, src/Discovery.cs and src/Desktop.cs. See licenses/Codex-App-Manager.txt.
 - Tomlyn 0.19.0 and Microsoft.Web.WebView2 1.0.4402.50. See licenses/Tomlyn.txt and licenses/WebView2.txt. The Microsoft Edge WebView2 runtime is a separate system dependency.
 - [Json.NET 13.0.4](https://github.com/JamesNK/Newtonsoft.Json/tree/13.0.4), MIT license. See licenses/Newtonsoft.Json.txt.
 - [Zstandard 1.5.7](https://github.com/facebook/zstd/tree/v1.5.7), BSD 3-Clause license. See licenses/Zstandard.txt.

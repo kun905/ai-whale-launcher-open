@@ -58,9 +58,9 @@ namespace AIWhale {
             File.Delete(IO.SessionFile);
         }
         static void Versions(){
-            Test(Updates.IsNewer(new Updates.Release{tag_name="v0.1.3"},"0.1.3-beta.2") &&
-                !Updates.IsNewer(new Updates.Release{tag_name="v0.1.2"},"0.1.3-beta.2") &&
-                !Updates.IsNewer(new Updates.Release{tag_name="v0.1.3-beta.2",prerelease=true},"0.1.2"),"beta will see final release, stable ignores beta");
+            Test(Updates.IsNewer(new Updates.Release{tag_name="v0.1.3"},"0.1.3-beta.3") &&
+                !Updates.IsNewer(new Updates.Release{tag_name="v0.1.2"},"0.1.3-beta.3") &&
+                !Updates.IsNewer(new Updates.Release{tag_name="v0.1.3-beta.3",prerelease=true},"0.1.2"),"beta will see final release, stable ignores beta");
             Test(Newer("v0.1.1") && Newer("v0.10.0") && Newer("v1.0.0"),"new releases");
             Test(!Newer("v0.0.9") && !Newer("v0.1.0") && !Newer("v0.1.0-beta") && !Newer("v1.2.3/a"),"reject invalid, same and older");
             Test(!Updates.IsNewer(new Updates.Release{tag_name="v9.0.0",draft=true},"0.1.0") && !Updates.IsNewer(new Updates.Release{tag_name="v9.0.0",prerelease=true},"0.1.0"),"exclude previews");
@@ -240,12 +240,12 @@ namespace AIWhale {
                             string status=await view.CoreWebView2.ExecuteScriptAsync(js);
                             if(status=="\"wait\"")continue;
                             if(step==0){
-                                Test(status=="\"先安装 Codex\"","first run shows installation only");
+                                Test(status=="\"连接或安装 Codex\"","first run can locate or install a desktop");
                                 step=1;
                                 await view.CoreWebView2.ExecuteScriptAsync("document.getElementById('wl-detect').click()");
                             }else if(step==1){
-                                if(status=="\"先安装 Codex\"")continue;
-                                Test(status=="\"需要修复 Codex\"","incomplete install stays on setup screen");
+                                if(status=="\"连接或安装 Codex\"")continue;
+                                Test(status=="\"需要检查 Codex\"","incomplete install stays on setup screen");
                                 step=2;
                             }else if(status=="\"ready\""){
                                 step=3;break;
@@ -444,6 +444,7 @@ namespace AIWhale {
                 if(args.Length>0 && args[0]=="login")return SimulatedLogin(args);
                 if(args.Length>0 && args[0]=="app-server")return SimulatedAccount();
                 IO.Root=Path.Combine(Path.GetTempPath(),"whale-qa-"+Guid.NewGuid().ToString("N"));
+                HistorySources.DefaultRoots=()=>new string[0];
                 Directory.CreateDirectory(IO.Root);
                 Environment.SetEnvironmentVariable("CODEX_HOME",IO.Data("fake-home"));
                 Config();Versions();Isolation();BrowserLogin();SetupAndSignIn();AccountDetails();
@@ -456,6 +457,17 @@ namespace AIWhale {
                 if(args.Length>0 && args[0]=="tools")LocalToolWindow();
                 if(args.Length>0 && args[0]=="first")FirstRunWindow();
                 var desktop=StoreApp.Find();
+                if(args.Length==3 && args[1]=="--desktop" &&
+                   new[]{"original","reopen","history","history-limits","history-pages","history-route","language"}.Contains(args[0])){
+                    desktop=Packages.ResolveSelected(args[2]);
+                    if(desktop==null || !desktop.External)throw new Exception("Choose a full portable desktop");
+                    desktop.CheckReady();
+                    Console.WriteLine("Verified portable desktop "+desktop.Version);
+                }
+                if(args.Length>0 && args[0]=="reopen")Reopen(desktop);
+                if(args.Length>0 && args[0]=="original")OriginalHistory(desktop);
+                if(args.Length>1 && args[0]=="recognize")Recognition(desktop,args[1]);
+                if(args.Length>1 && args[0]=="msix-check")CheckMsix(desktop,args[1]);
                 if(args.Length>0 && args[0]=="history")HistoryTests(desktop);
                 if(args.Length>0 && args[0]=="history-route")HistoryRoute(desktop);
                 if(args.Length>0 && args[0]=="history-limits")HistoryLimits(desktop);

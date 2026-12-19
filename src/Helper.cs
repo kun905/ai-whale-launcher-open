@@ -7,7 +7,8 @@ namespace AIWhale {
     static class Helper {
         static int Main(string[] args) {
             try {
-                if(args.Length!=1 || args[0]!="provider-token" || !Console.IsOutputRedirected) return 2;
+                if(args.Length!=1 || args[0]!="provider-token" || !Console.IsOutputRedirected ||
+                   !String.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'),IO.Root.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)) return 2;
                 ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
                 Console.Out.WriteLine(Net.Credential());
                 return 0;

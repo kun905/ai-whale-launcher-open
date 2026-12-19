@@ -2,7 +2,7 @@
 
 Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多个 ChatGPT 官方账号之间选择，也可以使用自己的 AI Whale 账号，按设备选择计费分组。
 
-**v0.1.3-beta.2 测试版**　[安装包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3-beta.2/AI-Whale-Launcher-0.1.3-beta.2-windows-x64-setup.exe) · [便携包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3-beta.2/AI-Whale-Launcher-0.1.3-beta.2-windows-x64-portable.zip) · [发布说明和校验文件](https://github.com/kun905/ai-whale-downloads/releases/tag/v0.1.3-beta.2)
+**v0.1.3-beta.3 测试版**　[安装包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3-beta.3/AI-Whale-Launcher-0.1.3-beta.3-windows-x64-setup.exe) · [便携包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3-beta.3/AI-Whale-Launcher-0.1.3-beta.3-windows-x64-portable.zip) · [发布说明和校验文件](https://github.com/kun905/ai-whale-downloads/releases/tag/v0.1.3-beta.3)
 
 日常使用可选择 [最新正式版](https://github.com/kun905/ai-whale-downloads/releases/latest)。启动器只检查正式版，测试版需要手动下载。请在 PowerShell 中用 `Get-FileHash -Algorithm SHA256 文件路径` 核对发布页的 `SHA256SUMS.txt`。更新清单附有签名。启动器 EXE 尚未进行 Windows Authenticode 签名，系统可能显示未知发布者。
 
@@ -11,7 +11,7 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 支持 Windows 10 / 11 x64，需 .NET Framework 4.8 和 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 1. 安装版可选择空目录，测试版有单独的快捷方式和卸载项。便携版请完整解压到新目录，再运行 `AIWhaleLauncher.exe`。
-2. 没有可用的 Codex 时，按向导选择 MSIX 或便携版。可以从官方源下载，或选择已下载的官方 x64 MSIX。检测通过后进入账号页。
+2. 已安装 Codex 时如未自动识别，点「选择程序或文件夹」，选择 `ChatGPT.exe`、`Codex.exe` 或安装目录、`app`、`resources` 文件夹。验证通过后会记住位置。已有便携版也能在「安装与更新」中更换。需要全新安装时，可下载 MSIX 版或便携版，也可点「从 MSIX 包安装」选择官方 x64 安装包。
 3. 选择一种登录方式。切换前请保存任务并退出已打开的 Codex。再次启动时核对实际账号和工作区。
 4. 在「本机工具」管理对话同步、当前账号的语言和插件目录。另见 [使用说明](packaging/使用说明.txt)。
 
@@ -20,11 +20,18 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 | 官方账号 | 选择「添加账号」，在系统浏览器完成 ChatGPT 授权。可为账号添加备注，之后直接选中并启动。 | Codex 管理官方登录。列表按可用信息展示脱敏邮箱、套餐和工作区。官方请求不走 AI Whale。 |
 | AI Whale 账号 | 在启动器的私密站点窗口登录，核对配对码并确认。可转到系统浏览器继续。首次使用须选择本机分组。 | 继续使用 AI Whale 的设备授权和计费。可选 GPT Plus、GPT Pro 和 GPT Pro 200，具体以服务器授权为准。不同电脑可以选不同分组。 |
 
+## 安装与重开
+
+- **MSIX 安装**　检测到同版或更高版本的可用安装时直接复用。若注册失败，先看提示的 [Windows 错误码](https://learn.microsoft.com/en-us/windows/win32/appxpkg/troubleshooting)，保存任务并完全退出 Codex。可选「重新注册 MSIX」，也可点「用 Windows 安装程序打开」，在系统窗口中完成后点「重新检测」。只要缓存的安装包验证通过，就不必重新下载。
+- **关闭后再打开**　AI Whale 模式会检查自己的独立目录。遇到 Codex 自动排版或插入其他设置时，启动器会先加密备份，再修复中转服务商和选择项。不会要求提升 Windows 权限或修改原来的 `.codex` 配置。
+- **无法合并时**　只有确认「备份并重建」才会重置 AI Whale 独立目录下的 `config.toml`，其中的自定义设置会被重置，对话和官方账号保持不变。完成后再点启动。若重建后文件未再次改变，可在「本机工具 → 撤销重建」恢复上一次配置。
+
 ## 本机对话同步（默认开启）
 
-从这个版本起，首次使用和从旧版升级都会开启同步。保存任务，完全退出 Codex，选好官方账号或 AI Whale 账号，点击启动即可。每次启动前会把其他账号中可合并的对话同步到当前账号。首次同步可能需要一些时间，之后会跳过已经确认且没有变化的记录。
+首次使用默认开启。已手动关闭同步的用户升级后仍保持关闭。保存任务，完全退出 Codex，选好官方账号或 AI Whale 账号，点击启动即可。每次启动前会把其他账号中可合并的对话同步到当前账号。首次同步可能需要一些时间，之后会跳过已经确认且没有变化的记录。
 
-- **范围**　限同一台电脑、同一 Windows 用户、由本启动器管理的默认官方目录、仍在列表内的官方账号和 AI Whale 目录。原来单独使用 Codex 的 `.codex`、其他 Windows 用户和其他电脑均不在同步范围内。登录、密钥和计费设置仍各自独立。
+- **范围**　同一 Windows 用户下，启动器默认从 `%USERPROFILE%\.codex` 和 `CODEX_HOME` 单向读取原有对话。只在启动器管理的账号目录之间合并，原始目录不回写。不会导入登录、密钥、配置或工作区布局，不会从云端或其他电脑拉取对话。
+- **原有对话为零**　点「本机工具 → 本机对话同步 → 管理来源」看检测数量。若原来用了另一个目录，点「选择历史目录」，选择原来的 `.codex`、`sessions` 或 `archived_sessions`，再点「立即同步」。这里需要选择存放历史的目录，和安装 Codex 的目录不同。「导入原有对话」可单独关闭。
 - **查看**　点「本机工具 → 本机对话同步」查看结果或点「立即同步」重新检查。已登录时也能点「本机对话」，先同步，再搜索当前目录最近的未归档对话（最多 2,000 条）。选中后用当前账号请求 Codex 打开该对话。能否在侧栏显示和打开由 Codex 版本、账号筛选和工作区权限决定。如果打开受限，请切回原账号查看。启动器不会替你发送消息。
 - **隐私与费用**　同步在本机完成，启动器不会把对话上传到同步服务器。继续发消息时，Codex 会把相关上下文发送给当前选择的服务商，AI Whale 模式按当前授权和分组计费。若多个账号的内容需要隔离，请在第一次启动 Codex 前关闭同步。关闭后停止合并，已有副本会保留。
 - **保留原记录**　支持普通和 Zstandard 压缩的本地对话、标题与归档状态。同一对话仅在已有记录一致时追加新内容。两边各自新增了不同内容、依赖其他对话的分支、格式不支持或文件占用时会保留原记录并提示。已记录的删除不会被同步到其他账号，也不会自动从其他账号恢复。取消会停止后续同步，已处理完的对话保留。
@@ -50,7 +57,7 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 ```powershell
 git clone https://github.com/kun905/ai-whale-launcher-open.git
 Set-Location ai-whale-launcher-open
-git switch --detach v0.1.3-beta.2
+git switch --detach v0.1.3-beta.3
 pwsh -NoProfile -File ./build.ps1
 ```
 
@@ -75,9 +82,17 @@ node ./tests/ui.cjs
 ./build/app/Suite.exe history-route
 ./build/app/Suite.exe history-limits
 ./build/app/Suite.exe history-pages
+./build/app/Suite.exe reopen
+./build/app/Suite.exe original
+
+# 以下示例需替换成本机路径。recognize 还需要一份已解压的便携版。
+./build/app/Suite.exe recognize 'D:\Codex\app\ChatGPT.exe'
+./build/app/Suite.exe history-route --desktop 'D:\Codex\app\ChatGPT.exe'
+# 仅在已注册同版或更高版本时执行，通过 WhatIf 预演
+./build/app/Suite.exe msix-check 'D:\Downloads\Codex-x64.msix'
 ```
 
-`history` 系列测试会生成虚构的临时对话和独立账号目录，通过本机 Codex app-server 验证切换、续聊、归档、冲突与列表分页。测试不会调用模型。
+`history` 系列测试会生成虚构的临时对话和独立账号目录，通过本机 Codex app-server 验证切换、续聊、归档、冲突与列表分页。`original` 验证只读导入，`reopen` 验证重开、保留用户设置、配置重建和撤销。测试不会调用模型。
 
 `market-online` 会下载公开插件目录，测试校验、回退和重新识别。`tests/provider.py` 接受官方 Codex CLI 路径，在本机回环地址和临时目录中模拟中转请求。`tests/Packages.ps1` 仅适用于有对应签名清单的构建，会临时安装、启动和卸载启动器，建议在干净的测试环境运行。
 

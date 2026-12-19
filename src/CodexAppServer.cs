@@ -91,7 +91,7 @@ namespace AIWhale {
             var pipe=process.StandardInput.BaseStream;
             pipe.Write(bytes,0,bytes.Length);pipe.Flush();
         }
-        T Call<T>(string method,object args) where T:class{
+        T Call<T>(string method,object args,int timeout=9500) where T:class{
             cancellation.ThrowIfCancellationRequested();
             var id=++sequence;
             Write(new {id,method,@params=args});
@@ -99,7 +99,7 @@ namespace AIWhale {
             for(int n=0;n<128;n++){
                 var line=process.StandardOutput.ReadLineAsync();
                 while(!line.Wait(100,cancellation)){
-                    if(elapsed.ElapsedMilliseconds>9500)throw Unavailable();
+                    if(elapsed.ElapsedMilliseconds>timeout)throw Unavailable();
                 }
                 if(line.Result==null || line.Result.Length>1024*1024)throw Unavailable();
                 var msg=IO.Parse<Box<T>>(line.Result);

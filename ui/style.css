@@ -77,6 +77,18 @@ header{padding:12px var(--pad);border-bottom:1px solid var(--line);flex:none}
 .wl-inst-buttons .wl-small{min-height:var(--action)}
 .wl-more{margin-top:13px;gap:4px}
 .wl-more .wl-text{padding:5px 3px}
+#wl-locate{width:100%;display:flex;align-items:center;gap:10px;padding:13px 14px;margin-bottom:17px;border-radius:12px;background:var(--layer);border:1px solid var(--line);font-size:13px}
+#wl-locate b{font-weight:550}
+#wl-locate span{margin-left:auto;color:var(--accent);font-weight:500}
+#wl-locate:enabled:hover,.wl-choices button:enabled:hover{background:var(--tint);border-color:var(--accent)}
+#wl-pending{margin-top:7px;font-size:12px;color:var(--accent)}
+.wl-choices{display:grid;gap:8px;margin-bottom:16px}
+.wl-choices button{display:grid;gap:4px;position:relative;padding:11px 28px 11px 13px;border-radius:11px;border:1px solid var(--edge);background:var(--paper)}
+.wl-choices button:after{content:'›';position:absolute;right:13px;top:50%;transform:translateY(-50%);font-size:20px;color:var(--muted)}
+.wl-choices b{font-size:14px;font-weight:550}
+.wl-choices small{color:var(--muted);font-size:12px}
+#wl-locate-note{color:var(--ink);border-left:2px solid #c97d26;padding-left:9px;font-size:13px}
+#wl-registration-reason{font-variant-numeric:tabular-nums}
 #wl-progress{padding:5px 6px;display:grid;gap:14px}
 .wl-meter-head,.wl-steps{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .wl-meter-head{font-size:13px;text-align:left}
@@ -156,7 +168,8 @@ progress:indeterminate::-webkit-progress-bar{background:linear-gradient(90deg,va
 .wl-status[data-tone=ok]{color:var(--accent);font-weight:600}
 .wl-person-title,.wl-tool-title,.wl-links{display:flex;gap:7px;align-items:center;min-width:0}
 .wl-person .wl-person-title{color:var(--ink);font-size:14px}
-.wl-links{gap:16px}
+.wl-links{gap:4px 13px;flex-wrap:wrap}
+@media(max-width:420px){.wl-links{gap:3px 8px}.wl-links .wl-text{font-size:11px}}
 .wl-person-title .wl-plan{flex:none;background:var(--tint);color:var(--accent);font-size:11px;font-weight:600;line-height:1.45;border-radius:5px;padding:0 6px;max-width:45%}
 .wl-person-title b{flex:0 1 auto}
 .wl-profile-row:has(>.wl-text) .wl-plan{display:none}
@@ -222,6 +235,19 @@ dialog p{font-size:14px;color:var(--muted);line-height:1.7;margin-block:13px 18p
 dialog div{display:flex;justify-content:flex-end;gap:12px;align-items:center}
 dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
 #wl-history-list,#wl-recent-close{margin-right:auto}
+.wl-source-link,.wl-source-row{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:13px;width:100%;margin:10px 0}
+.wl-source-link{padding:5px 0;color:var(--muted)}
+.wl-source-link span:last-child,#wl-source-dialog .wl-text{color:var(--accent)}
+#wl-source-dialog .wl-source-row{margin-block:14px}
+#wl-source-dialog .wl-text{font-size:12px;padding-block:5px}
+#wl-history-info{max-height:26vh;overflow-y:auto}
+#wl-source-dialog p{font-size:13px;margin-block:10px}
+@media(max-height:520px){
+ #wl-source-dialog{padding:14px 16px}
+ #wl-source-dialog p{font-size:12px;line-height:1.45}
+ #wl-source-dialog .wl-source-row,.wl-source-link{margin-block:6px}
+ #wl-import-summary{max-height:23vh;overflow-y:auto}
+}
 #wl-recent-dialog{width:min(450px,92%)}
 #wl-recent-dialog p{font-size:13px;line-height:1.5;margin-block:7px 12px}
 #wl-recent-search{width:100%;padding:9px 12px;font-size:14px;border:1px solid var(--edge);border-radius:9px;background:var(--paper)}
@@ -421,6 +447,30 @@ dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
  .wl-accounts{gap:3px;padding-block:6px}
  .wl-profile{padding-block:3px}
  #wl-toolbox{gap:5px}
+}
+@media(max-height:653px){
+ #wl-locate{padding:10px 12px;margin-bottom:12px}
+ .wl-hero{height:74px}
+ .wl-hero svg{height:70px}
+}
+@media(max-height:550px){
+ .wl-hero{height:48px}
+ .wl-hero svg{height:45px}
+ #wl-locate{margin-bottom:9px;padding:8px 10px;font-size:12px}
+ .wl-install-content{gap:9px}
+ .wl-install-heading p{font-size:12px;line-height:1.4}
+ #wl-registration-dialog,#wl-locate-dialog{padding:14px 15px}
+ :is(#wl-locate-dialog,#wl-registration-dialog) p{font-size:12px;line-height:1.45;margin-block:7px}
+ .wl-choices{gap:6px;margin-bottom:10px}
+ .wl-choices button{padding-block:8px}
+}
+@media(max-height:470px){
+ .wl-hero{display:none}
+ #wl-installer[data-first=false] .wl-install-heading h1{font-size:19px}
+ #wl-close-installer{top:7px;font-size:12px}
+ #wl-source,.wl-more,#wl-pending{margin-block:5px 3px}
+ .wl-install-content{gap:8px}
+ .wl-package{padding-block:10px}
 }
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important}

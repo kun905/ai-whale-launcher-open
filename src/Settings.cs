@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Tomlyn;
 using Tomlyn.Model;
+using Tomlyn.Syntax;
 
 namespace AIWhale {
     internal sealed class Profile {
@@ -17,14 +18,18 @@ namespace AIWhale {
     internal sealed class Preferences {
         public bool dark { get; set; }
         public bool historySync { get; set; }
+        public bool importOriginals { get; set; }
+        public string historyFolder { get; set; }
         public string selected { get; set; }
         public string mode { get; set; }
         public string channel { get; set; }
+        public string desktopPath { get; set; }
         public OfficialSummary defaultSummary {get;set;}
         public List<Profile> profiles { get; set; }
         public Preferences() {
             // Older saved profiles lack this field. Explicit opt-outs survive upgrades.
             historySync=true;
+            importOriginals=true;
             profiles=new List<Profile>();
             selected="";
             mode="direct";
@@ -46,6 +51,12 @@ namespace AIWhale {
             bool before=historySync;
             historySync=enabled;
             try {Save();} catch {historySync=before;throw;}
+        }
+        internal void SetHistorySource(bool enabled,string folder){
+            bool old=importOriginals;
+            var previous=historyFolder;
+            importOriginals=enabled;historyFolder=folder;
+            try{Save();}catch{importOriginals=old;historyFolder=previous;throw;}
         }
         internal Profile Prepare(string name) {
             name=(name??"").Trim();
@@ -159,6 +170,10 @@ namespace AIWhale {
             Directory.CreateDirectory(home);
             var cfg=new Provider(home);
             var state=cfg.State();
+            if(relay && state=="external" && cfg.RelayHome){
+                StoreApp.RequireClosed();
+                cfg.Set(true);state=cfg.State();
+            }
             if(state!="direct" && !(relay && state=="relay"))
                 throw new Notice("当前目录含其他提供商配置，已停止写入。");
         }
@@ -257,17 +272,141 @@ namespace AIWhale {
                 return text.Contains(SelectStart)?"relay":"direct";
             } catch(Exception){return "external";}
         }
+        bool RelayHome {
+            get {return String.Equals(Path.GetFullPath(Home).TrimEnd('\\'),Path.GetFullPath(IO.Data("Relay")),StringComparison.OrdinalIgnoreCase);}
+        }
+        // An explicit in-app action, only offered after automatic repair failed.
+        // Retain an encrypted snapshot even if Codex rewrites the new settings.
+        static string RecoveryFile {get{return IO.Data("relay-recovery.dpapi");}}
+        internal static bool CanUndo {get{return File.Exists(RecoveryFile);}}
+        sealed class Recovery {
+            public string before {get;set;}
+            public string after {get;set;}
+        }
+        internal void Rebuild(string confirmed){
+            CheckDirectory(Home);
+            if(!RelayHome || String.IsNullOrEmpty(confirmed) || State()!="external")
+                throw new Notice("没有需要重建的中转配置。");
+            var input=Read();
+            if(IO.Hash(input)!=confirmed)throw new Notice("设置已变化，请重新启动并检查。");
+            var next=IO.Utf8.GetBytes(Enable(""));
+            InstallHelper();
+            var backup=IO.Data("relay-snapshot-"+IO.Hash(input)+".dpapi");
+            IO.Protect(backup,input);
+            if(!IO.Unprotect(backup).SequenceEqual(input))throw new Notice("备份未通过校验，已取消重建。");
+            var record=new Recovery{before=IO.Hash(input),after=IO.Hash(next)};
+            IO.Protect(RecoveryFile,IO.Utf8.GetBytes(IO.Serialize(record)));
+            IO.Write(FileName,next,input);
+        }
+        internal void UndoRebuild(){
+            CheckDirectory(Home);
+            if(!RelayHome || !CanUndo)throw new Notice("未找到中转配置备份。");
+            var record=IO.Parse<Recovery>(IO.Utf8.GetString(IO.Unprotect(RecoveryFile)));
+            if(record==null || !Regex.IsMatch(record.before??"",@"\A[0-9a-f]{64}\z"))
+                throw new Notice("中转配置备份异常。");
+            var current=Read();
+            if(IO.Hash(current)!=record.after)throw new Notice("重建后配置已变化，为避免覆盖，已保留备份和当前文件。");
+            var original=IO.Unprotect(IO.Data("relay-snapshot-"+record.before+".dpapi"));
+            if(IO.Hash(original)!=record.before)throw new Notice("备份未通过校验，未修改当前文件。");
+            IO.Write(FileName,original,current);
+            File.Delete(RecoveryFile);
+        }
+        static string KeyText(BareKeyOrStringValueSyntax part){
+            var literal=part as StringValueSyntax;
+            return literal==null?part.ToString().Trim():literal.Value;
+        }
+        static string[] KeyParts(KeySyntax name){
+            var parts=new List<string>{KeyText(name.Key)};
+            foreach(var part in name.DotKeys)parts.Add(KeyText(part.Key));
+            return parts.ToArray();
+        }
+        static bool OwnedKey(string[] path){
+            return (path.Length==1 && path[0]=="model_provider") ||
+                (path.Length>=2 && path[0]=="model_providers" && path[1]==Id);
+        }
+        static void StripMarkers(SyntaxNode node){
+            if(node==null)return;
+            foreach(var list in new[]{node.LeadingTrivia,node.TrailingTrivia}){
+                if(list==null)continue;
+                list.RemoveAll(t=>{
+                    string comment=(t.Text??"").Trim();
+                    return comment==Start || comment==End || comment==SelectStart || comment==SelectEnd ||
+                        comment.StartsWith(Preserved,StringComparison.Ordinal);
+                });
+            }
+            for(int i=0;i<node.ChildrenCount;i++)StripMarkers(node.GetChild(i));
+        }
+        static bool SameSettings(object a,object b){
+            if(a==null || b==null || a.GetType()!=b.GetType())return Object.Equals(a,b);
+            var table=a as TomlTable;
+            if(table!=null){
+                var other=(TomlTable)b;
+                return table.Count==other.Count && table.All(x=>other.ContainsKey(x.Key) && SameSettings(x.Value,other[x.Key]));
+            }
+            if(!(a is string) && a is System.Collections.IEnumerable){
+                var first=((System.Collections.IEnumerable)a).Cast<object>().ToArray();
+                var second=((System.Collections.IEnumerable)b).Cast<object>().ToArray();
+                return first.Length==second.Length && first.Select((x,i)=>SameSettings(x,second[i])).All(x=>x);
+            }
+            return a.Equals(b);
+        }
+        // Codex can move the trailing marker past [desktop], [projects] and
+        // other user tables. Do not remove text between markers. Only replace
+        // the private relay provider and its selector, identified by TOML keys.
+        static string RepairManaged(string text){
+            bool bom=text.StartsWith("\uFEFF",StringComparison.Ordinal);
+            var raw=text.TrimStart('\uFEFF');
+            var expected=Parse(raw);
+            expected.Remove("model_provider");
+            var providers=Table(expected,"model_providers");
+            if(providers!=null)providers.Remove(Id);
+            var doc=Toml.Parse(raw);
+            for(int i=doc.KeyValues.ChildrenCount-1;i>=0;i--){
+                var item=(KeyValueSyntax)doc.KeyValues.GetChild(i);
+                if(OwnedKey(KeyParts(item.Key)))doc.KeyValues.RemoveChildAt(i);
+            }
+            for(int i=doc.Tables.ChildrenCount-1;i>=0;i--){
+                var table=(TableSyntaxBase)doc.Tables.GetChild(i);
+                var parts=KeyParts(table.Name);
+                if(OwnedKey(parts)){doc.Tables.RemoveChildAt(i);continue;}
+                if(parts.Length!=1 || parts[0]!="model_providers")continue;
+                for(int j=table.Items.ChildrenCount-1;j>=0;j--){
+                    var field=(KeyValueSyntax)table.Items.GetChild(j);
+                    if(KeyParts(field.Key)[0]==Id)table.Items.RemoveChildAt(j);
+                }
+            }
+            StripMarkers(doc);
+            string plain=(bom?"\uFEFF":"")+doc.ToString();
+            var actual=Parse(plain);
+            if(providers!=null && providers.Count==0 && !actual.ContainsKey("model_providers"))
+                expected.Remove("model_providers");
+            // Compare all remaining settings before updating the registered
+            // helper. A malformed or ambiguous document is never replaced.
+            if(!SameSettings(actual,expected))
+                throw new Notice("无法保留现有 Codex 设置，未更改文件。请检查中转账号的 config.toml。");
+            return plain;
+        }
         internal void Set(bool relay) {
             if(Directory.Exists(Home) && (File.GetAttributes(Home)&FileAttributes.ReparsePoint)!=0)
                 throw new Notice("配置目录是链接，已保留原设置。");
             byte[] before=Read();
             string text=IO.Utf8.GetString(before);
             // Only remove our own settings. Third-party providers are left intact.
-            string after=relay?Enable(text):Restore(text);
+            string after;
+            bool repaired=false;
+            try{after=relay?Enable(text):Restore(text);}
+            catch(Notice){
+                if(!relay || !RelayHome)throw;
+                CheckDirectory(Home);
+                text=RepairManaged(text);
+                after=Enable(text);
+                repaired=true;
+            }
             if(relay)InstallHelper();
             if(after==text)return;
             if(relay && Restore(after)!=Restore(text))throw new Notice("未通过配置恢复检查。");
             var next=IO.Utf8.GetBytes(after);
+            if(repaired)IO.Protect(IO.Data("relay-before-repair.dpapi"),before);
             IO.Protect(IO.Data("config-before-"+IO.Hash(IO.Utf8.GetBytes(Home)).Substring(0,10)+".dpapi"),before);
             IO.Write(FileName,next,before);
             if(!Read().SequenceEqual(next))throw new Notice("其他进程修改了配置，请关闭 Codex 并重新检查。");
