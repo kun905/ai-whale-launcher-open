@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.3-beta.4 and on the matching release page.
+Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.3 and on the matching release page.
 
 ## CodexPlusPlus
 
