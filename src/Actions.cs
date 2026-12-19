@@ -143,7 +143,7 @@ namespace AIWhale {
                     historyResult=await Task.Run(()=>HistorySync.Run(prefs,desktop.CLI,updates.Report,stop.Token,manual&&!browse,guard));
                     stop.Token.ThrowIfCancellationRequested();
                     if(historyResult.warnings!=0)return historyResult.summary+"。请在「本机工具」查看详情。";
-                    return manual || historyResult.added+historyResult.updated+historyResult.projectsAdded+historyResult.grouped>0?historyResult.summary+"。":"";
+                    return manual || historyResult.added+historyResult.updated+historyResult.projectsAdded+historyResult.grouped+historyResult.repaired>0?historyResult.summary+"。":"";
                 }catch(OperationCanceledException){throw;}
                 catch(Exception){
                     historyResult=new HistoryResult{pending=1};

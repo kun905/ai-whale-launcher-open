@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // AI Whale contributors, 2026-12-19.
-// Only fixed project queries. Never run Codex against the original home.
+// Fixed project queries here, message index operations in TimelineStore.
+// Never run Codex against the original home.
 // SQLite is the Windows system library. No extension loading or user SQL.
 using System;
 using System.Collections.Generic;
@@ -9,7 +10,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace AIWhale {
-    internal sealed class ProjectReader : IDisposable {
+    internal sealed partial class ProjectReader : IDisposable {
         const string Library="winsqlite3.dll";
         const int ReadOnly=1,ReadWrite=2,UriFlag=64,PrivateCache=0x40000,Row=100,Done=101;
         const int MaxField=8*1024*1024;

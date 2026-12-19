@@ -470,7 +470,7 @@ namespace AIWhale {
                 var desktop=StoreApp.Find();
                 if(args.Length==3 && args[1]=="--desktop" &&
                    new[]{"original","reopen","history","history-limits","history-pages","history-route","language",
-                       "projects","project-db","project-fresh","project-existing"}.Contains(args[0])){
+                       "projects","project-db","project-fresh","project-existing","timeline","timeline-window"}.Contains(args[0])){
                     desktop=Packages.ResolveSelected(args[2]);
                     if(desktop==null || !desktop.External)throw new Exception("Choose a full portable desktop");
                     desktop.CheckReady();
@@ -485,6 +485,7 @@ namespace AIWhale {
                 if(args.Length>1 && args[0]=="recognize")Recognition(desktop,args[1]);
                 if(args.Length>1 && args[0]=="msix-check")CheckMsix(desktop,args[1]);
                 if(args.Length>0 && args[0]=="history")HistoryTests(desktop);
+                if(args.Length>0 && (args[0]=="timeline" || args[0]=="timeline-window"))TimelineTests(desktop,args[0]=="timeline-window");
                 if(args.Length>0 && args[0]=="history-route")HistoryRoute(desktop);
                 if(args.Length>0 && args[0]=="history-limits")HistoryLimits(desktop);
                 if(args.Length>0 && args[0]=="history-pages")HistoryPages(desktop);

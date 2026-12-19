@@ -2,7 +2,7 @@
 
 Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多个 ChatGPT 官方账号之间选择，也可以使用自己的 AI Whale 账号，按设备选择计费分组。
 
-**v0.1.3 正式版**　[安装包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3/AI-Whale-Launcher-0.1.3-windows-x64-setup.exe) · [便携包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3/AI-Whale-Launcher-0.1.3-windows-x64-portable.zip) · [发布说明和校验文件](https://github.com/kun905/ai-whale-downloads/releases/tag/v0.1.3)
+**v0.1.4-beta.1 测试版**　[安装包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.4-beta.1/AI-Whale-Launcher-0.1.4-beta.1-windows-x64-setup.exe) · [便携包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.4-beta.1/AI-Whale-Launcher-0.1.4-beta.1-windows-x64-portable.zip) · [发布说明和校验文件](https://github.com/kun905/ai-whale-downloads/releases/tag/v0.1.4-beta.1)
 
 日常使用可选择 [最新正式版](https://github.com/kun905/ai-whale-downloads/releases/latest)。启动器只检查正式版，测试版需要手动下载。请在 PowerShell 中用 `Get-FileHash -Algorithm SHA256 文件路径` 核对发布页的 `SHA256SUMS.txt`。更新清单附有签名。启动器 EXE 尚未进行 Windows Authenticode 签名，系统可能显示未知发布者。
 
@@ -10,7 +10,7 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 
 支持 Windows 10 / 11 x64，需 .NET Framework 4.8 和 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
-1. 首次安装可选择空目录，升级时沿用原正式版安装位置。便携版请完整解压到新目录，再运行 `AIWhaleLauncher.exe`。
+1. 测试版有独立的安装目录和快捷方式，与正式版共用本机数据。便携版请完整解压到新目录，再运行 `AIWhaleLauncher.exe`。
 2. 已安装 Codex 时如未自动识别，点「选择程序或文件夹」，选择 `ChatGPT.exe`、`Codex.exe` 或安装目录、`app`、`resources` 文件夹。验证通过后会记住位置。已有便携版也能在「安装与更新」中更换。需要全新安装时，可下载 MSIX 版或便携版，也可点「从 MSIX 包安装」选择官方 x64 安装包。
 3. 选择一种登录方式。切换前请保存任务并退出已打开的 Codex。再次启动时核对实际账号和工作区。
 4. 在「本机工具」管理对话同步、当前账号的语言和插件目录。另见 [使用说明](packaging/使用说明.txt)。
@@ -30,9 +30,20 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 
 首次使用默认开启。已手动关闭同步的用户升级后仍保持关闭。保存任务，完全退出 Codex，选好官方账号或 AI Whale 账号，点击启动即可。每次启动前会把其他账号中可合并的对话和项目同步到当前账号。首次同步可能需要一些时间。即使对话没有变化，也会检查项目列表和对话归属。
 
+### 只有第一句话，或缺少分支对话
+
+1. 保存任务，完全退出 Codex 和旧启动器。安装测试版，或将便携包完整解压到新文件夹。请保留原来的对话和项目。
+2. 选择要使用的账号，进入「本机工具 → 本机对话同步」，打开总开关和「导入原有记录」，点「立即同步」。直接从启动器打开 Codex 也会检查旧副本。即使显示新增 0 条，也可能修复多轮消息。
+3. 首次检查用时取决于本地对话大小。完成后核对同步详情里的轮数，再打开原对话查看第一轮、中间和最后一轮的回复。若有分支缺少父对话，在「管理来源 → 选择历史目录」指定原来的完整 `.codex` 或自定义 `CODEX_HOME`，再同步。
+4. 若仍有正文未确认，请先更新 Codex 桌面端并退出后重试。需要反馈时，提供启动器及桌面端版本、同步详情的数字即可，勿发送对话内容、数据库、账号文件或密钥。
+
+新版会检查已导入的分页历史。启动器在本机临时目录中用所选 Codex 组件重建消息索引，不在原账号中恢复活动会话，不调用模型。核对记录边界后，以事务向目标账号的 `thread_history_1.sqlite` 补入缺失的轮次和消息，更新已确认的读取进度。已有消息正文不覆盖。临时副本在本轮检查结束后清理。两版共用本机数据，切回旧版不会撤销已修复的消息索引。
+
+支持父记录完整、引用位置可以验证的本机分支，父对话后来新增的回复不会混入分支。统计轮数按本机各段实际保存的消息轮次计，分支继承的前文只计一次。仅云端保存的记录、缺失的原文件、格式不兼容或账号限制仍可能导致内容不可见。
+
 ### 已有对话，却看不到项目文件夹
 
-1. 退出 Codex 和旧启动器，安装本正式版或把便携包完整解压到新目录。无需重装 Codex，也不用删除之前同步的对话。
+1. 退出 Codex 和旧启动器，安装本测试版或把便携包完整解压到新目录。无需重装 Codex，也不用删除之前同步的对话。
 2. 在「本机工具 → 本机对话同步」确认「同步项目文件夹」开启。选好要使用的账号后点「立即同步」，或直接启动 Codex。同步结果会显示项目总数和本次新归类的对话数。
 3. 如果发现的项目数为零，进入「管理来源 → 选择历史目录」，选择原来的 `.codex` 或自定义 `CODEX_HOME` 目录。这里需要保存项目列表的目录，单独复制的对话文件可能不包含项目列表。
 
@@ -46,7 +57,7 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 - **原有对话为零**　点「本机工具 → 本机对话同步 → 管理来源」看检测数量。若原来用了另一个目录，点「选择历史目录」，选择原来的 `.codex`、`sessions` 或 `archived_sessions`，再点「立即同步」。这里需要选择存放历史的目录，和安装 Codex 的目录不同。「导入原有记录」可单独关闭。
 - **查看**　点「本机工具 → 本机对话同步」查看结果或点「立即同步」重新检查。已登录时也能点「本机对话」，先同步，再搜索当前目录最近的未归档对话（最多 2,000 条）。选中后用当前账号请求 Codex 打开该对话。能否在侧栏显示和打开由 Codex 版本、账号筛选和工作区权限决定。如果打开受限，请切回原账号查看。启动器不会替你发送消息。
 - **隐私与费用**　同步在本机完成，启动器不会把对话上传到同步服务器。继续发消息时，Codex 会把相关上下文发送给当前选择的服务商，AI Whale 模式按当前授权和分组计费。若多个账号的内容需要隔离，请在第一次启动 Codex 前关闭同步。关闭后停止合并，已有副本会保留。
-- **保留原记录**　支持普通和 Zstandard 压缩的本地对话、标题与归档状态。同一对话仅在已有记录一致时追加新内容。两边各自新增了不同内容、依赖其他对话的分支、格式不支持或文件占用时会保留原记录并提示。已记录的删除不会被同步到其他账号，也不会自动从其他账号恢复。取消会停止后续同步，已处理完的对话保留。
+- **保留原记录**　支持普通和 Zstandard 压缩的本地对话、标题与归档状态。同一对话仅在已有记录一致时追加新内容。两边各自新增了不同内容、无法核实父记录的分支、格式不支持或文件占用时会保留原记录并提示。已记录的删除不会被同步到其他账号，也不会自动从其他账号恢复。取消会停止后续同步，已处理完的对话保留。
 - **本机存储**　追加前将目标的上一版保留在 `%LOCALAPPDATA%\AIWhale\Launcher\LocalHistory\previous`。同步索引使用 Windows DPAPI 保护。对话副本和备份与 Codex 的本地文件一样可能含敏感信息，请留意磁盘空间和本机访问权限。
 
 - **项目记录**　通过所选 Codex 的本地 app-server 创建项目并关联已同步的对话。单独更新目标账号侧栏的项目、排序、对话归属、所属主机和项目编号映射。已有的 SQLite 格式会校验版本并使用事务，新目录使用 JSON。更新前用 Windows DPAPI 备份上一次的项目字段，保存在 `LocalHistory/before-projects-*.dpapi`。读取带有未合并日志的 SQLite 文件时，会在本机创建临时只读快照供查询，完成后移除。关闭 Codex 再同步。若版本不支持、文件损坏或被占用，启动器会显示提示，已同步的对话仍可保留。
@@ -71,7 +82,7 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 ```powershell
 git clone https://github.com/kun905/ai-whale-launcher-open.git
 Set-Location ai-whale-launcher-open
-git switch --detach v0.1.3
+git switch --detach v0.1.4-beta.1
 pwsh -NoProfile -File ./build.ps1
 ```
 
@@ -110,7 +121,7 @@ node ./tests/ui.cjs
 ./build/app/Suite.exe msix-check 'D:\Downloads\Codex-x64.msix'
 ```
 
-`history` 系列测试会生成虚构的临时对话和独立账号目录，通过本机 Codex app-server 验证切换、续聊、归档、冲突与列表分页。`original` 验证只读导入，`reopen` 验证重开、保留用户设置、配置重建和撤销。`projects` 和 `project-db` 验证旧对话归类、路径匹配、项目映射、重复同步、撤销归属、并发保护和回滚。`project-fresh`、`project-existing` 分别生成首次启动和已有侧栏的临时测试目录，在本机回环地址使用模拟服务商，不启动真实桌面窗口。测试不会调用模型。
+`history` 系列测试会生成虚构的临时对话和独立账号目录，通过本机 Codex app-server 验证切换、续聊、归档、冲突与列表分页。`timeline` 验证首句预览、缺失回复、分页、多级分支与多账号切换。`timeline-window` 生成用于桌面验证的隔离数据。`original` 验证只读导入，`reopen` 验证重开、保留用户设置、配置重建和撤销。`projects` 和 `project-db` 验证旧对话归类、路径匹配、项目映射、重复同步、撤销归属、并发保护和回滚。`project-fresh`、`project-existing` 分别生成首次启动和已有侧栏的临时测试目录，在本机回环地址使用模拟服务商，不启动真实桌面窗口。测试不会调用模型。
 
 `market-online` 会下载公开插件目录，测试校验、回退和重新识别。`tests/provider.py` 接受官方 Codex CLI 路径，在本机回环地址和临时目录中模拟中转请求。`tests/Packages.ps1` 仅适用于有对应签名清单的构建，会临时安装、启动和卸载启动器，建议在干净的测试环境运行。
 

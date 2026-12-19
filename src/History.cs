@@ -21,6 +21,11 @@ namespace AIWhale {
         public int skipped {get;set;}
         public int conflicts {get;set;}
         public int indexed {get;set;}
+        public int repaired {get;set;}
+        public int detailIssues {get;set;}
+        public int branches {get;set;}
+        public int missingBase {get;set;}
+        public int verifiedTurns {get;set;}
         public int untouched {get;set;}
         public int removed {get;set;}
         public int pending {get;set;}
@@ -35,8 +40,10 @@ namespace AIWhale {
         public int missingProjects {get;set;}
         public int projectsRemoved {get;set;}
         public int projectIssues {get;set;}
-        public int warnings {get{return skipped+conflicts+pending+filtered+projectIssues+missingProjects;}}
+        public int warnings {get{return skipped+conflicts+pending+filtered+projectIssues+missingProjects+detailIssues+missingBase;}}
         public string summary {get{
+            if(detailIssues+missingBase>0)return "有 "+(detailIssues+missingBase)+" 条对话正文未确认，请查看详情";
+            if(repaired>0 && warnings==0)return "已修复 "+repaired+" 条对话的消息索引";
             if(projectIssues+missingProjects>0)return "已同步 "+projects+" 个项目，部分项目需查看";
             if(warnings>0)return "已同步 "+(added+updated)+" 条，"+warnings+" 项需查看";
             if(projects>0)return projects+" 个项目 · "+available+" 条对话"+(grouped>0?" · 新归类 "+grouped+" 条":"");
@@ -60,6 +67,7 @@ namespace AIWhale {
             public Dictionary<string,bool> positions=new Dictionary<string,bool>();
             public bool archived;
             public string stamp="";
+            public Dictionary<string,HistoryShape> details=new Dictionary<string,HistoryShape>();
             public List<string> ready=new List<string>();
             public List<string> filtered=new List<string>();
         }
@@ -136,7 +144,7 @@ namespace AIWhale {
                 ledger=JsonConvert.DeserializeObject<Ledger>(IO.Utf8.GetString(IO.Unprotect(statePath)));
                 if(ledger==null || ledger.format!=1 || ledger.records==null || ledger.projects==null ||
                     ledger.projects.Values.Any(p=>p==null || p.roots==null || p.assigned==null || p.loose==null || p.displayed==null) ||
-                    ledger.records.Values.Any(e=>e==null || e.ready==null || e.positions==null || e.filtered==null))throw new InvalidDataException();
+                    ledger.records.Values.Any(e=>e==null || e.details==null || e.ready==null || e.positions==null || e.filtered==null))throw new InvalidDataException();
             }catch{throw new Notice("无法读取本机同步记录，已保留全部对话。");}
         }
         void SaveLedger(){
@@ -243,7 +251,7 @@ namespace AIWhale {
                 if(local.ContainsKey(id)){blocked.Add(id);continue;}
                 bool archived=path.StartsWith(Path.Combine(root,Archived)+"\\",StringComparison.OrdinalIgnoreCase);
                 var item=new HistoryFile{Id=id,Key=owner,Home=root,PathName=path,Archived=archived,
-                    Target=owner==key,Compressed=match.Groups["zip"].Success,ReadOnlyRoot=original};
+                    Target=owner==key,Compressed=match.Groups["zip"].Success,ReadOnlyRoot=original,Translate=TranslateParent};
                 item.Refresh();
                 local.Add(id,item);
             }
@@ -302,7 +310,10 @@ namespace AIWhale {
             var streams=new List<IEnumerator<byte[]>>();
             bool extra=false;int records=0;
             try{
-                foreach(var file in set)streams.Add(file.Read(provider,cancel).GetEnumerator());
+                foreach(var file in set){
+                    file.Shape=new HistoryShape();
+                    streams.Add(file.Read(provider,cancel,file.Shape).GetEnumerator());
+                }
                 int target=current==null?-1:set.IndexOf(current);
                 FileStream output=null;
                 try{
@@ -365,12 +376,14 @@ namespace AIWhale {
             bool installed=false;
             try{
                 bool extended=Merge(set,current,stage);
+                var complete=set.OrderByDescending(x=>x.Shape.bytes).First();
+                var shape=complete.Shape;
                 if(added){
                     var source=set.First();
                     var file=Path.GetFileName(source.PathName);
                     if(source.Compressed)file=file.Substring(0,file.Length-4);
                     bool putArchived=entry.archived && newestName==null;
-                    current=new HistoryFile{Key=key,Id=id,Home=home,Target=true,Archived=putArchived,
+                    current=new HistoryFile{Key=key,Id=id,Home=home,Target=true,Archived=putArchived,Translate=TranslateParent,
                         PathName=Path.Combine(home,Relative(file,putArchived))};
                 }
                 string next=stage;
@@ -383,7 +396,7 @@ namespace AIWhale {
                     next=packed;
                 }
                 cancel.ThrowIfCancellationRequested();
-                if(server==null)server=new CodexAppServer(cli,home,cancel,projectSync);
+                if(server==null)server=new CodexAppServer(cli,home,cancel,true);
                 if(beforeCommit!=null)beforeCommit();
                 foreach(var file in set)file.CheckUnchanged();
                 HistoryFile.ValidatePath(current.PathName);
@@ -423,13 +436,15 @@ namespace AIWhale {
                 if(!current.Archived && entry.archived){
                     Move(current,true);changed=true;
                 }
+                current.Shape=shape;
                 entry.positions[key]=current.Archived;
                 if(added)report.added++;
                 else if(changed)report.updated++;
                 else report.untouched++;
                 report.indexed++;
                 return current;
-            }catch(HistoryConflict){throw;}
+            }catch(MissingParent){throw;}
+            catch(HistoryConflict){throw;}
             catch(OperationCanceledException){throw;}
             catch(Exception){
                 // The source and any previous target are recoverable. A copy
@@ -490,7 +505,12 @@ namespace AIWhale {
             report.originals=copies.Values.Count(set=>set.Any(item=>item.ReadOnlyRoot!=null));
             int i=0;
             var elapsed=System.Diagnostics.Stopwatch.StartNew();
-            foreach(var pair in copies.OrderByDescending(x=>x.Value.Max(y=>y.Modified))){
+            var queue=new Queue<KeyValuePair<string,List<HistoryFile>>>(copies.OrderByDescending(x=>x.Value.Max(y=>y.Modified)));
+            int depth=0;
+            while(queue.Count>0){
+              int round=queue.Count,done=eligible.Count;
+              for(int step=0;step<round;step++){
+                var pair=queue.Dequeue();
                 cancel.ThrowIfCancellationRequested();
                 if(++i==1 || elapsed.ElapsedMilliseconds>250){
                     progress("正在同步对话 "+i+" / "+copies.Count+"…");elapsed.Restart();
@@ -507,18 +527,36 @@ namespace AIWhale {
                 if(entry.positions.Keys.Any(k=>!HistorySources.IsSource(k) && seenHomes.Contains(k) && !set.Any(x=>x.Key==k))){
                     report.removed++;continue;
                 }
-                if(set.Count==1 && current!=null){eligible.Add(id);report.untouched++;continue;}
+                if(set.Count==1 && current!=null && !entry.ready.Contains(key) && !entry.details.ContainsKey(key) &&
+                   !entry.positions.Keys.Any(k=>k!=key)){
+                    eligible.Add(id);report.untouched++;continue;
+                }
                 string stamp=Stamp(set);
-                if(entry.stamp!=stamp)entry.ready.Clear();
-                if(!force && entry.stamp==stamp && entry.ready.Contains(key)){eligible.Add(id);report.untouched++;continue;}
+                if(entry.stamp!=stamp){entry.ready.Clear();entry.details.Clear();}
+                HistoryShape cached;
+                if(!force && current!=null && entry.stamp==stamp && entry.ready.Contains(key) &&
+                    entry.details.TryGetValue(key,out cached) && cached!=null && cached.parent==null){
+                    current.Shape=cached;
+                    eligible.Add(id);report.untouched++;continue;
+                }
                 try{
                     var applied=Apply(id,set,entry,current);
                     if(applied==null)continue;
                     verify.Add(applied);
                     eligible.Add(id);
                     entry.stamp=Stamp(set);
+                    entry.details[key]=applied.Shape;
+                    if(applied.Shape.parent!=null)report.branches++;
                     if(!entry.ready.Contains(key))entry.ready.Add(key);
-                }catch(HistoryConflict){report.conflicts++;}
+                }catch(MissingParent){queue.Enqueue(pair);i--;}
+                catch(HistoryConflict){
+                    report.conflicts++;
+                    // A newer message on each side is not a reason to leave
+                    // the active profile's own saved transcript unreadable.
+                    if(current!=null)CheckLocalTranscript(current);
+                }
+              }
+              if(eligible.Count==done || ++depth>=32){report.missingBase+=queue.Count;break;}
             }
             report.available=copies.Values.Count(set=>set.Any(item=>item.Target));
             CheckVisibility();
@@ -528,6 +566,7 @@ namespace AIWhale {
             try{SyncProjects(seenHomes);}
             catch(OperationCanceledException){throw;}
             catch(Exception){report.projectIssues++;}
+            RepairTimeline();
             SaveLedger();
             return report;
         }

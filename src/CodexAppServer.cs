@@ -56,11 +56,14 @@ namespace AIWhale {
         readonly CancellationToken cancellation;
         readonly string home;
         int sequence;
-        internal CodexAppServer(string cli,string home,CancellationToken cancellation,bool projects=false) {
+        internal CodexAppServer(string cli,string home,CancellationToken cancellation,bool projects=false)
+            :this(cli,home,cancellation,projects,false){}
+        private CodexAppServer(string cli,string home,CancellationToken cancellation,bool projects,bool offlineIndex) {
             this.cancellation=cancellation;
             this.home=Path.GetFullPath(home).TrimEnd('\\');
             cancellation.ThrowIfCancellationRequested();
             var info=StoreApp.Isolated(cli,"app-server --listen stdio://",this.home);
+            if(offlineIndex)RestrictIndexer(info,this.home);
             info.CreateNoWindow=true;
             info.RedirectStandardInput=info.RedirectStandardOutput=info.RedirectStandardError=true;
             info.StandardOutputEncoding=info.StandardErrorEncoding=Encoding.UTF8;
@@ -94,7 +97,7 @@ namespace AIWhale {
             var pipe=process.StandardInput.BaseStream;
             pipe.Write(bytes,0,bytes.Length);pipe.Flush();
         }
-        T Call<T>(string method,object args,int timeout=9500) where T:class{
+        T Call<T>(string method,object args,int timeout=9500,bool metadataOnly=false) where T:class{
             cancellation.ThrowIfCancellationRequested();
             var id=++sequence;
             Write(new {id,method,@params=args});
@@ -104,8 +107,9 @@ namespace AIWhale {
                 while(!line.Wait(100,cancellation)){
                     if(elapsed.ElapsedMilliseconds>timeout)throw Unavailable();
                 }
-                if(line.Result==null || line.Result.Length>1024*1024)throw Unavailable();
-                var msg=IO.Parse<Box<T>>(line.Result);
+                if(line.Result==null || line.Result.Length>(metadataOnly?8:1)*1024*1024)throw Unavailable();
+                var msg=metadataOnly?Newtonsoft.Json.JsonConvert.DeserializeObject<Box<T>>(line.Result):
+                    IO.Parse<Box<T>>(line.Result);
                 if(msg==null || msg.id!=id)continue;
                 if(msg.error!=null || msg.result==null)throw Unavailable();
                 return msg.result;

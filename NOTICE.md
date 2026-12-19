@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.3 and on the matching release page.
+Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.4-beta.1 and on the matching release page.
 
 ## CodexPlusPlus
 
@@ -13,6 +13,8 @@ Portions copyright © 2026 BigPizzaV3 and CodexPlusPlus contributors. Licensed u
 Upstream https://github.com/BigPizzaV3/CodexPlusPlus/tree/52538d963f30740ac0fb37fa6a0eccdf5168d210
 
 Modified for AI Whale on 2026-12-19.
+
+The paginated history repair in src/Timeline.cs and src/TimelineStore.cs uses the verified-source and missing-row checks in [session_index_repair.rs](https://github.com/BigPizzaV3/CodexPlusPlus/blob/eea63e0369d20677ef600727d78433bc6a170e4f/crates/codex-plus-data/src/session_index_repair.rs) as a reference. AI Whale separately rebuilds a disposable local copy with the installed Codex binary, checks parent offsets across providers, and imports missing messages into the selected managed profile. The original profile remains read-only.
 
 | Upstream file | Integration |
 | --- | --- |
