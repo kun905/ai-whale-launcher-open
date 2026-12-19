@@ -8,8 +8,8 @@ using System.Reflection;
 [assembly: AssemblyFileVersion(AIWhale.Build.Numeric)]
 namespace AIWhale {
     internal static class Build {
-        internal const string Version="0.1.3-beta.1";
-        internal const string Numeric="0.1.3.1";
+        internal const string Version="0.1.3-beta.2";
+        internal const string Numeric="0.1.3.2";
         internal const string Source="https://github.com/kun905/ai-whale-launcher-open/tree/v"+Version;
     }
 }

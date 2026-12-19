@@ -109,6 +109,21 @@ progress:indeterminate::-webkit-progress-bar{background:linear-gradient(90deg,va
 #wl-launch,.wl-right,.wl-go,.wl-accounts,#wl-toolbox,.wl-inline,.wl-pricing{display:grid;gap:var(--gap);min-width:0;align-content:start}
 .wl-go{gap:9px}
 .wl-heading{font-size:13px;font-weight:600;margin:0 0 8px}
+#wl-history-quick{float:right;display:inline-flex;align-items:center;gap:6px;line-height:1.45;font-size:12px;font-weight:500;color:var(--muted)}
+#wl-history-quick i{width:6px;height:6px;background:var(--muted);border-radius:100%}
+#wl-history-quick[data-state=on] i{background:var(--accent)}
+#wl-history-quick:hover,#wl-history-details:hover b{color:var(--accent)}
+#wl-history-quick[data-state=warning] i{background:#c97d26}
+#wl-history-title span{margin-left:2px;font-family:Arial,sans-serif;color:var(--muted)}
+.wl-switch{width:37px;height:22px;padding:3px;background:var(--edge);border-radius:22px;flex-shrink:0}
+.wl-switch span{display:block;width:16px;height:16px;background:var(--paper);box-shadow:0 1px 2px #0002;border-radius:50%}
+.wl-switch[aria-checked=true]{background:var(--accent)}
+.wl-switch[aria-checked=true] span{transform:translateX(15px)}
+.wl-history-info{font-size:13px;border:1px solid var(--line);border-radius:10px;background:var(--layer);padding:10px 12px;line-height:1.65;white-space:pre-line}
+#wl-history-dialog .wl-privacy{font-size:12px;line-height:1.55}
+.wl-history .wl-tool-copy{text-align:left;line-height:1.45}
+#wl-restore{margin-left:auto}
+#wl-history-info[data-alert=true]{border-color:color-mix(in srgb,#c97d26 60%,var(--line))}
 .wl-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
 .wl-mode{display:grid;grid-template-columns:18px 1fr;align-items:center;gap:5px 7px;padding:14px 15px}
 .wl-mode b{font-weight:600;font-size:15px;white-space:nowrap}
@@ -206,6 +221,26 @@ dialog h2{font-size:17px;margin:0}
 dialog p{font-size:14px;color:var(--muted);line-height:1.7;margin-block:13px 18px}
 dialog div{display:flex;justify-content:flex-end;gap:12px;align-items:center}
 dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
+#wl-history-list,#wl-recent-close{margin-right:auto}
+#wl-recent-dialog{width:min(450px,92%)}
+#wl-recent-dialog p{font-size:13px;line-height:1.5;margin-block:7px 12px}
+#wl-recent-search{width:100%;padding:9px 12px;font-size:14px;border:1px solid var(--edge);border-radius:9px;background:var(--paper)}
+#wl-recent-list{margin:12px 0;display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.wl-recent-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 10px;border-radius:9px;padding:8px 10px}
+.wl-recent-row:enabled:hover{background:var(--layer)}
+.wl-recent-row b{font-size:14px;font-weight:500;color:var(--ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.wl-recent-row span{grid-row:1/3;grid-column:2;color:var(--accent);font-size:13px}
+.wl-recent-row time,#wl-recent-page{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+#wl-recent-list p{text-align:center;padding:18px 6px}
+#wl-recent-prev,#wl-recent-next{font-size:19px;padding:3px 12px}
+@media(max-height:500px),(max-width:385px){
+ #wl-history-dialog,#wl-recent-dialog{padding:14px 16px}
+ #wl-history-dialog div,#wl-recent-dialog div{gap:7px}
+ #wl-history-dialog button{font-size:13px;padding:8px 10px}
+ #wl-recent-dialog p{font-size:12px;margin-block:6px}
+ #wl-recent-list{margin-block:8px}
+ .wl-recent-row{padding:6px 8px}
+}
 
 @media (min-width:748px){
  #wl-main{grid-template-columns:minmax(215px,29%) 1fr;grid-template-rows:auto auto 1fr;gap:var(--gap) clamp(20px,3.6vw,39px);max-width:none;}
@@ -251,6 +286,8 @@ dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
  .wl-profile-row{gap:7px}
 }
 @media(max-width:385px){
+ .wl-links{gap:10px}
+ .wl-links .wl-text{font-size:11px}
  .wl-check{gap:6px}
  .wl-profile-row:has(>.wl-text) .wl-avatar{display:none}
  :root body{--pad:11px}
@@ -334,6 +371,9 @@ dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
  #wl-guide{min-height:0}
 }
 @media(max-height:507px){
+ #wl-history-dialog{padding:14px 16px}
+ #wl-history-dialog p{font-size:12px;margin-block:9px;line-height:1.4}
+ .wl-history-info{padding:7px 9px;font-size:12px;line-height:1.45}
  .wl-person .wl-person-title{font-size:13px}
  body{--gap:7px;--card:8px;--action:37px}
  header{padding-block:5px}

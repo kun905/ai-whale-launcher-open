@@ -132,22 +132,28 @@ namespace AIWhale {
         internal static ProcessStartInfo Isolated(string exe,string args,string home){
             var info=new ProcessStartInfo(exe,args){UseShellExecute=false,WorkingDirectory=Environment.SystemDirectory};
             foreach(string key in new[]{"OPENAI_API_KEY","OPENAI_BASE_URL","OPENAI_API_BASE","CODEX_API_KEY","CODEX_ACCESS_TOKEN","CODEX_CONFIG_OVERRIDES",
-                "CODEX_ELECTRON_USER_DATA_PATH","CODEX_CLI_PATH","CODEX_APP_SERVER_URL","CODEX_HOME","CHATGPT_BASE_URL",
+                "CODEX_ELECTRON_USER_DATA_PATH","CODEX_CLI_PATH","CODEX_APP_SERVER_URL","CODEX_HOME","CODEX_SQLITE_HOME","CHATGPT_BASE_URL",
                 "OPENAI_ORGANIZATION","OPENAI_PROJECT","CODEX_AUTH_JSON","ELECTRON_RUN_AS_NODE","NODE_OPTIONS","NODE_PATH"})
                 info.EnvironmentVariables.Remove(key);
             info.EnvironmentVariables["CODEX_HOME"]=home;
             return info;
         }
-        internal ProcessStartInfo LaunchInfo(string home){
+        internal ProcessStartInfo LaunchInfo(string home,string threadId=null){
             var data=Path.Combine(home,"Desktop");
             var info=Isolated(PathName,"--user-data-dir=\""+data+"\"",home);
+            if(threadId!=null){
+                if(!HistorySync.ValidId(threadId))throw new Notice("对话编号无效，请重新选择。");
+                // Pass the canonical deep link to the selected executable, not
+                // to the system's protocol handler or a different installation.
+                info.Arguments+=" \"codex://threads/"+threadId+"\"";
+            }
             info.WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             info.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]=data;
             return info;
         }
-        internal void Start(string home){
+        internal void Start(string home,string threadId=null){
             if(PathName==null || !File.Exists(PathName)) throw new Notice("请先安装 Codex 桌面端。");
-            var info=LaunchInfo(home);
+            var info=LaunchInfo(home,threadId);
             using(var process=Process.Start(info)) {
                 if(process==null || process.WaitForExit(1600)) throw new Notice("Codex 未能在独立目录中启动，请完全退出已有桌面端后重试，或检查安装。");
             }

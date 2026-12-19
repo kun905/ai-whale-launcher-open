@@ -24,7 +24,10 @@ Expand-Archive -LiteralPath $zip -DestinationPath $portable
 function Test-WhalePackage([string]$Folder,[string]$Kind) {
     $exe=Join-Path $Folder 'AIWhaleLauncher.exe'
     if((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath 'build/app/AIWhaleLauncher.exe').Hash){throw 'Exe hash mismatch'}
-    foreach($notice in @('LICENSE','NOTICE.md')){
+    foreach($dll in @('Newtonsoft.Json.dll','libzstd.dll')){
+        if((Get-FileHash -LiteralPath "$Folder/$dll").Hash -ne (Get-FileHash -LiteralPath "build/app/$dll").Hash){throw 'Invalid history dependency'}
+    }
+    foreach($notice in @('LICENSE','NOTICE.md','licenses/Newtonsoft.Json.txt','licenses/Zstandard.txt')){
         if((Get-FileHash -LiteralPath "$Folder/$notice").Hash -ne (Get-FileHash -LiteralPath $notice).Hash){throw 'Missing distribution notices'}
     }
     $test=Join-Path $Folder 'Packaged.exe'

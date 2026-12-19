@@ -35,7 +35,7 @@ internal static class Packaged {
                         if(await js("!!document.querySelector('#wl-list .wl-profile')")=="true"){
                             await js("document.getElementById('wl-theme').click();document.getElementById('wl-open-tools').click()");
                             await Task.Delay(250);
-                            ok=await js("document.getElementById('wl-app').dataset.theme==='dark' && !document.getElementById('wl-tools').hidden")=="true";
+                            ok=await js("document.getElementById('wl-app').dataset.theme==='dark' && !document.getElementById('wl-tools').hidden && document.getElementById('wl-history-toggle').getAttribute('aria-checked')==='true'")=="true";
                             form.Close();return;
                         }
                     }

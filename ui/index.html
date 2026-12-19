@@ -69,6 +69,16 @@
         </div>
         <section id="wl-tools" aria-labelledby="wl-open-tools" hidden>
           <div id="wl-toolbox">
+            <section class="wl-tool wl-history" aria-labelledby="wl-history-title">
+              <div class="wl-tool-row">
+                <span class="wl-tool-symbol"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.4 7M3 5v6h6M12 7v5l3.5 2"/></svg></span>
+                <button type="button" class="wl-tool-copy" id="wl-history-details" aria-haspopup="dialog">
+                  <b id="wl-history-title">本机对话同步 <span aria-hidden="true">›</span></b>
+                  <span id="wl-history-summary"></span>
+                </button>
+                <button class="wl-switch" type="button" role="switch" aria-labelledby="wl-history-title" aria-checked="true" id="wl-history-toggle"><span></span></button>
+              </div>
+            </section>
             <section class="wl-tool" aria-labelledby="wl-language-title">
               <div class="wl-tool-row">
                 <span class="wl-tool-symbol"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m4 0c-1 6-4 9-9 12m2-9c1.5 3.5 3.8 6 6.5 7.5M12 21l5-12 5 12m-8-4h6"/></svg></span>
@@ -97,14 +107,13 @@
                 <button class="wl-text" id="wl-market-next">下一页</button>
               </div>
             </section>
-            <section class="wl-tool"><div class="wl-tool-row"><div class="wl-tool-copy"><b>启动器更新</b><span id="wl-update-label">启动时检查 GitHub 正式版</span></div><button class="wl-small" id="wl-check">检查更新</button></div><div class="wl-links"><button class="wl-text" id="wl-releases">下载页 ↗</button><button class="wl-text" id="wl-source-code">源码 · AGPL-3.0 ↗</button></div></section>
-            <section class="wl-tool"><div class="wl-tool-row"><div class="wl-tool-copy"><b>提供商设置</b><span id="wl-provider"></span></div><button class="wl-small" id="wl-restore">恢复官方配置</button></div></section>
+            <section class="wl-tool"><div class="wl-tool-row"><div class="wl-tool-copy"><b>启动器更新</b><span id="wl-update-label">启动时检查 GitHub 正式版</span></div><button class="wl-small" id="wl-check">检查更新</button></div><div class="wl-links"><button class="wl-text" id="wl-releases">下载页 ↗</button><button class="wl-text" id="wl-source-code">源码 · AGPL-3.0 ↗</button><button class="wl-text" id="wl-restore" hidden>恢复官方配置</button></div></section>
             <div class="wl-note">AI Whale 为独立的第三方启动器</div>
           </div>
         </section>
         <section id="wl-launch" aria-labelledby="wl-open-launch">
         <div class="wl-way">
-        <div class="wl-heading">登录方式</div>
+        <div class="wl-heading">登录方式<button id="wl-history-quick" type="button" aria-haspopup="dialog"><i aria-hidden="true"></i><span id="wl-history-label"></span></button></div>
         <div class="wl-options" role="group" aria-label="使用方式">
           <button type="button" class="wl-mode" id="wl-direct" aria-pressed="false">
             <svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M3 21a9 8 0 0 1 18 0"/></svg><b>官方账号</b><span>使用自己的 ChatGPT</span><em></em>
@@ -129,7 +138,7 @@
           </div>
           <form id="wl-alias" hidden><label for="wl-name">更改本机备注</label><div><input maxlength="28" autocomplete="off" id="wl-name" placeholder="例如 工作账号" required><button type="submit" class="wl-small">保存</button><button type="button" class="wl-text" id="wl-cancel-add">取消</button></div></form>
           <div id="wl-official-wait" class="wl-inline" hidden role="status"><b id="wl-official-title"></b><div>请在系统浏览器完成 ChatGPT 授权。成功后会自动记住账号。</div><button class="wl-text" id="wl-cancel-official">取消登录</button></div>
-          <div id="wl-official-actions" class="wl-spread"><small>每个账号使用独立的本机目录</small><button class="wl-text" id="wl-official-login">浏览器登录 ↗</button></div>
+          <div id="wl-official-actions" class="wl-spread"><small id="wl-official-help">每个账号的登录信息独立保存</small><button class="wl-text" id="wl-official-login">浏览器登录 ↗</button></div>
         </section>
         <div id="wl-wallet" class="wl-wallet" hidden>
           <svg id="wl-waves" preserveAspectRatio="none" viewBox="0 0 320 112" aria-hidden="true"></svg>
@@ -162,6 +171,30 @@
         </section>
       </main>
         <button type="button" id="wl-toast" aria-live="polite" title="关闭提示" hidden></button>
+        <dialog id="wl-history-dialog" aria-labelledby="wl-sync-title">
+          <h2 id="wl-sync-title">本机对话同步</h2>
+          <p id="wl-sync-mode"></p>
+          <section class="wl-history-info" id="wl-history-info"></section>
+          <p class="wl-privacy">对话只在这台电脑上同步。继续发送消息时，相关上下文会交给当前选择的服务商。关闭同步会保留已有副本。</p>
+          <div><button type="button" id="wl-history-list" class="wl-small" aria-haspopup="dialog">本机对话</button><button type="button" id="wl-history-close" class="wl-small">关闭</button><button type="button" id="wl-history-now" class="wl-primary">立即同步</button></div>
+        </dialog>
+        <dialog id="wl-recent-dialog" aria-labelledby="wl-recent-title">
+          <h2 id="wl-recent-title">本机对话</h2>
+          <p id="wl-recent-scope"></p>
+          <input id="wl-recent-search" type="search" autocomplete="off" maxlength="80" aria-label="搜索本机对话" placeholder="搜索标题或开头文字" spellcheck="false">
+          <section id="wl-recent-list" aria-label="最近的未归档对话"></section>
+          <div>
+            <button type="button" id="wl-recent-close" class="wl-small">关闭</button>
+            <button type="button" id="wl-recent-prev" class="wl-small" aria-label="上一页">‹</button>
+            <span id="wl-recent-page" aria-live="polite"></span>
+            <button type="button" id="wl-recent-next" class="wl-small" aria-label="下一页">›</button>
+          </div>
+        </dialog>
+        <dialog id="wl-history-running" aria-labelledby="wl-history-working">
+          <h2 id="wl-history-working" role="status">正在同步本机对话</h2>
+          <p>请保持 Codex 关闭，完成后会自动继续。</p>
+          <div><button type="button" class="wl-small" id="wl-history-stop">取消同步</button></div>
+        </dialog>
         <dialog id="wl-dialog"><h2 id="wl-question"></h2><p id="wl-detail"></p><div><button class="wl-small" id="wl-stay">取消</button><button class="wl-primary" id="wl-accept">确认</button></div></dialog>
     </section>
 <script>__JS__</script></body></html>

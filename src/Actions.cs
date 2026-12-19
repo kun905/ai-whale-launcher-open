@@ -54,11 +54,14 @@ namespace AIWhale {
                 }
             }
         }
-        async Task Start(){
+        async Task Start(LocalConversation choice=null){
             if(!Ready)throw new Notice("请先安装 Codex 桌面端。");
             bool relay=prefs.mode=="relay";
             await Task.Run(()=>Packages.RequireTrusted(desktop));
             string home=prefs.ActiveHome();
+            if(choice!=null && (!prefs.historySync || historyOwner!=home ||
+                (relay?account==null || !hasSession:signedHome!=home)))
+                throw new Notice("当前账号已变更，请重新选择本机对话。");
             if(relay){
                 var selected=account==null?0:account.group_id;
                 if(!Group.IsTier(selected)) throw new Notice("请先为这台电脑选择 GPT 分组。");
@@ -76,8 +79,82 @@ namespace AIWhale {
             }
             StoreApp.RequireClosed();
             Provider.PrepareHome(home,relay);
-            await Task.Run(()=>desktop.Start(home));
-            Tip(relay?"已启动 Codex，当前使用 AI Whale 独立目录。":"已启动 Codex，请核对官方账号和工作区。");
+            string syncMessage="";
+            if(prefs.historySync){
+                syncMessage=await SyncHistory(false);
+                if(IsDisposed)return;
+                if(choice!=null){
+                    await Task.Run(()=>HistorySync.VerifySelection(choice,home,relay,desktop.CLI));
+                    if(IsDisposed)return;
+                }
+                StoreApp.RequireClosed();
+                if(desktop.Stamp()!=visibleStamp || new Provider(home).State()!=(relay?"relay":"direct"))
+                    throw new Notice("启动期间桌面端或账号配置发生变化，请重新检查后启动。");
+            }
+            await Task.Run(()=>desktop.Start(home,choice==null?null:choice.id));
+            Tip(choice!=null?"已请求 Codex 打开所选对话，请核对账号后再发送消息。":
+                syncMessage!=""?"已启动 Codex。"+syncMessage:relay?"已启动 Codex，当前使用 AI Whale 独立目录。":"已启动 Codex，请核对官方账号和工作区。");
+        }
+        async Task<string> SyncHistory(bool manual,bool browse=false){
+            if(!prefs.historySync)return "";
+            string home=prefs.ActiveHome();
+            if(manual){
+                if(prefs.mode=="relay"?account==null || !hasSession:signedHome!=home)
+                    throw new Notice("请先登录要同步到的账号。");
+                StoreApp.RequireClosed();
+                await Task.Run(()=>Packages.RequireTrusted(desktop));
+                Provider.PrepareHome(home,prefs.mode=="relay");
+            }
+            using(var stop=new System.Threading.CancellationTokenSource()){
+                historyTask=stop;historyProgress="正在检查本机对话…";
+                historyOwner=home;historyResult=null;
+                Render();
+                IProgress<string> updates=new Progress<string>(value=>{
+                    if(IsDisposed || historyTask!=stop || stop.IsCancellationRequested)return;
+                    historyProgress=value;Render();
+                });
+                try{
+                    var checkedAt=Stopwatch.StartNew();
+                    bool first=true;
+                    // Recheck for an external desktop launch during a long scan.
+                    Action guard=()=>{
+                        if(!first && checkedAt.ElapsedMilliseconds<850)return;
+                        first=false;checkedAt.Restart();
+                        if(StoreApp.Running()){
+                            stop.Cancel();
+                            stop.Token.ThrowIfCancellationRequested();
+                        }
+                    };
+                    historyResult=await Task.Run(()=>HistorySync.Run(prefs,desktop.CLI,updates.Report,stop.Token,manual&&!browse,guard));
+                    stop.Token.ThrowIfCancellationRequested();
+                    if(historyResult.warnings!=0)return historyResult.summary+"。请在「本机工具」查看详情。";
+                    return manual || historyResult.added+historyResult.updated>0?historyResult.summary+"。":"";
+                }catch(OperationCanceledException){throw;}
+                catch(Exception){
+                    historyResult=new HistoryResult{pending=1};
+                    return "本次对话同步未完成，原记录已保留。可在「本机工具」重试。";
+                }finally{historyProgress="";historyTask=null;Render();}
+            }
+        }
+        async Task BrowseHistory(){
+            if(!prefs.historySync)return;
+            await SyncHistory(true,true);
+            if(IsDisposed)return;
+            StoreApp.RequireClosed();
+            string home=prefs.ActiveHome();
+            bool relay=prefs.mode=="relay";
+            using(var stop=new System.Threading.CancellationTokenSource()){
+                historyTask=stop;historyProgress="正在读取本机对话列表…";Render();
+                try{
+                    var choices=await Task.Run(()=>HistorySync.Recent(home,relay,desktop.CLI,stop.Token));
+                    stop.Token.ThrowIfCancellationRequested();
+                    if(IsDisposed || historyOwner!=home || home!=prefs.ActiveHome())return;
+                    historyChoices=choices;
+                }catch(OperationCanceledException){throw;}
+                catch(Exception){throw new Notice("未能读取本机对话，请退出 Codex，检查所选账号后重试。");}
+                finally{historyProgress="";historyTask=null;Render();}
+            }
+            Send("history-list",historyChoices.Select(x=>new{x.id,x.title,x.date}).ToArray());
         }
         async void Receive(object sender,CoreWebView2WebMessageReceivedEventArgs args){
             if(args.Source!="about:blank")return;
@@ -100,7 +177,9 @@ namespace AIWhale {
                         await startupCheck;
                         return;
                     case "theme":prefs.dark=!prefs.dark;prefs.Save();Render();return;
+                    case "history-dismiss":historyChoices=null;return;
                     case "cancel":
+                        if(historyTask!=null){historyTask.Cancel();historyProgress="正在安全停止…";Render();}
                         if(pairing!=null)pairing.Cancel();
                         if(officialLogin!=null){officialAttempt++;officialLogin.Cancel();}
                         if(packageTask!=null && packageProgress!=null && packageProgress.cancellable)packageTask.Cancel();
@@ -112,6 +191,8 @@ namespace AIWhale {
                     case "source":StoreApp.OpenURL(Build.Source);return;
                 }
                 if(busy || !initialized)return;
+                var choices=historyChoices;
+                historyChoices=null;
                 busy=true;owns=true;Render();
                 if(r.action=="detect"){await Recheck();return;}
                 if(r.action=="install"){await InstallDesktop(r.value);return;}
@@ -170,6 +251,20 @@ namespace AIWhale {
                         if(account.group_id!=gid)throw new Notice("分组已变动，请核对最新结果。");
                         Tip("本机已换组，从下一次请求开始按新分组计费。");break;
                     case "launch":await Start();break;
+                    case "history-list":await BrowseHistory();break;
+                    case "history-open":
+                        var choice=choices==null?null:choices.FirstOrDefault(x=>x.id==r.value);
+                        if(choice==null || !HistorySync.ValidId(r.value))throw new Notice("请重新选择本机对话。");
+                        await Start(choice);
+                        break;
+                    case "history-sync":
+                        if(r.value!="on" && r.value!="off")return;
+                        prefs.SetHistorySync(r.value=="on");
+                        Tip(prefs.historySync?"下次启动前会同步本机账号的对话。":"已关闭自动同步，已同步的对话会保留。");
+                        break;
+                    case "history-now":
+                        if(prefs.historySync)Tip(await SyncHistory(true));
+                        break;
                     case "restore":
                         StoreApp.RequireClosed();
                         if(Provider.LegacyState()!="relay")throw new Notice("没有可恢复的旧版配置。");

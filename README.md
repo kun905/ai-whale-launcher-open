@@ -2,7 +2,7 @@
 
 Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多个 ChatGPT 官方账号之间选择，也可以使用自己的 AI Whale 账号，按设备选择计费分组。
 
-**v0.1.3-beta.1 测试版**　[安装包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3-beta.1/AI-Whale-Launcher-0.1.3-beta.1-windows-x64-setup.exe) · [便携包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3-beta.1/AI-Whale-Launcher-0.1.3-beta.1-windows-x64-portable.zip) · [发布说明和校验文件](https://github.com/kun905/ai-whale-downloads/releases/tag/v0.1.3-beta.1)
+**v0.1.3-beta.2 测试版**　[安装包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3-beta.2/AI-Whale-Launcher-0.1.3-beta.2-windows-x64-setup.exe) · [便携包](https://github.com/kun905/ai-whale-downloads/releases/download/v0.1.3-beta.2/AI-Whale-Launcher-0.1.3-beta.2-windows-x64-portable.zip) · [发布说明和校验文件](https://github.com/kun905/ai-whale-downloads/releases/tag/v0.1.3-beta.2)
 
 日常使用可选择 [最新正式版](https://github.com/kun905/ai-whale-downloads/releases/latest)。启动器只检查正式版，测试版需要手动下载。请在 PowerShell 中用 `Get-FileHash -Algorithm SHA256 文件路径` 核对发布页的 `SHA256SUMS.txt`。更新清单附有签名。启动器 EXE 尚未进行 Windows Authenticode 签名，系统可能显示未知发布者。
 
@@ -13,12 +13,22 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 1. 安装版可选择空目录，测试版有单独的快捷方式和卸载项。便携版请完整解压到新目录，再运行 `AIWhaleLauncher.exe`。
 2. 没有可用的 Codex 时，按向导选择 MSIX 或便携版。可以从官方源下载，或选择已下载的官方 x64 MSIX。检测通过后进入账号页。
 3. 选择一种登录方式。切换前请保存任务并退出已打开的 Codex。再次启动时核对实际账号和工作区。
-4. 在「本机工具」管理当前账号的语言和插件目录。另见 [使用说明](packaging/使用说明.txt)。
+4. 在「本机工具」管理对话同步、当前账号的语言和插件目录。另见 [使用说明](packaging/使用说明.txt)。
 
 | 登录方式 | 操作 | 账号和计费 |
 | --- | --- | --- |
 | 官方账号 | 选择「添加账号」，在系统浏览器完成 ChatGPT 授权。可为账号添加备注，之后直接选中并启动。 | Codex 管理官方登录。列表按可用信息展示脱敏邮箱、套餐和工作区。官方请求不走 AI Whale。 |
 | AI Whale 账号 | 在启动器的私密站点窗口登录，核对配对码并确认。可转到系统浏览器继续。首次使用须选择本机分组。 | 继续使用 AI Whale 的设备授权和计费。可选 GPT Plus、GPT Pro 和 GPT Pro 200，具体以服务器授权为准。不同电脑可以选不同分组。 |
+
+## 本机对话同步（默认开启）
+
+从这个版本起，首次使用和从旧版升级都会开启同步。保存任务，完全退出 Codex，选好官方账号或 AI Whale 账号，点击启动即可。每次启动前会把其他账号中可合并的对话同步到当前账号。首次同步可能需要一些时间，之后会跳过已经确认且没有变化的记录。
+
+- **范围**　限同一台电脑、同一 Windows 用户、由本启动器管理的默认官方目录、仍在列表内的官方账号和 AI Whale 目录。原来单独使用 Codex 的 `.codex`、其他 Windows 用户和其他电脑均不在同步范围内。登录、密钥和计费设置仍各自独立。
+- **查看**　点「本机工具 → 本机对话同步」查看结果或点「立即同步」重新检查。已登录时也能点「本机对话」，先同步，再搜索当前目录最近的未归档对话（最多 2,000 条）。选中后用当前账号请求 Codex 打开该对话。能否在侧栏显示和打开由 Codex 版本、账号筛选和工作区权限决定。如果打开受限，请切回原账号查看。启动器不会替你发送消息。
+- **隐私与费用**　同步在本机完成，启动器不会把对话上传到同步服务器。继续发消息时，Codex 会把相关上下文发送给当前选择的服务商，AI Whale 模式按当前授权和分组计费。若多个账号的内容需要隔离，请在第一次启动 Codex 前关闭同步。关闭后停止合并，已有副本会保留。
+- **保留原记录**　支持普通和 Zstandard 压缩的本地对话、标题与归档状态。同一对话仅在已有记录一致时追加新内容。两边各自新增了不同内容、依赖其他对话的分支、格式不支持或文件占用时会保留原记录并提示。已记录的删除不会被同步到其他账号，也不会自动从其他账号恢复。取消会停止后续同步，已处理完的对话保留。
+- **本机存储**　追加前将目标的上一版保留在 `%LOCALAPPDATA%\AIWhale\Launcher\LocalHistory\previous`。同步索引使用 Windows DPAPI 保护。对话副本和备份与 Codex 的本地文件一样可能含敏感信息，请留意磁盘空间和本机访问权限。
 
 ## 本机工具
 
@@ -28,19 +38,19 @@ Windows 上的第三方 Codex 启动器。可以安装或更新 Codex，在多�
 ## 数据与权限
 
 - 安装版、便携版和测试版共用当前 Windows 用户的 `%LOCALAPPDATA%\AIWhale\Launcher`，同一时间只能打开一个启动器。测试版切换账号、修改语言或切换本机分组也会影响这台电脑上的正式版。
-- 每个官方账号有独立的 Codex 目录。原先的默认配置、项目和会话留在原处。授权及凭证由官方 Codex 处理。启动器只读取账号概况，保存在启动器配置中的邮箱已经脱敏。移除备注只移除列表项，如需注销请先在对应 Codex 内退出登录。
+- 每个官方账号有独立的 Codex 目录。原先的默认配置、项目和会话留在原处。授权及凭证由官方 Codex 处理。登录识别只读取账号概况，保存在启动器配置中的邮箱已经脱敏。移除备注只移除列表项，如需注销请先在对应 Codex 内退出登录。
 - AI Whale 使用独立目录。中转站密码交给本站的登录页面处理。设备凭证和启动器设置由当前 Windows 用户的 DPAPI 保护。便携包不包含账号数据。未经信任的同用户进程仍可能访问本机数据，请妥善保护系统账号。
 - AI Whale 模式下的请求会经过本站和上游服务，费用由服务端校验和结算。可在网页[设置设备限额](https://sub.aigcwhale.top/keys)或[撤销授权](https://sub.aigcwhale.top/launcher)。充值使用网站收银台，请核对浏览器登录的账号。卸载会保留账号和 Codex 目录，转交电脑前请先撤销设备并注销账号。
 - 本仓库提供启动器和构建脚本。运行官方模式无需 AI Whale 登录。使用 AI Whale 的服务需单独注册并取得授权，仓库没有附带共享额度或上游凭证。
 
 ## 从源码构建
 
-在 Windows x64 上安装 PowerShell 7.4 或更高版本、.NET Framework 4.8 和 WebView2。使用系统自带的 64 位 .NET Framework C# 编译器。首次构建会下载指定版本的 WebView2 SDK、Tomlyn 和 NSIS，校验压缩包哈希后再使用。可用 `-Cache` 指定独立目录。
+在 Windows x64 上安装 PowerShell 7.4 或更高版本、.NET Framework 4.8 和 WebView2。使用系统自带的 64 位 .NET Framework C# 编译器。首次构建会下载指定版本的 WebView2 SDK、Tomlyn、Json.NET、Zstandard 和 NSIS，校验压缩包哈希后再使用。可用 `-Cache` 指定独立目录。
 
 ```powershell
 git clone https://github.com/kun905/ai-whale-launcher-open.git
 Set-Location ai-whale-launcher-open
-git switch --detach v0.1.3-beta.1
+git switch --detach v0.1.3-beta.2
 pwsh -NoProfile -File ./build.ps1
 ```
 
@@ -61,12 +71,18 @@ node ./tests/ui.cjs
 ./build/app/Suite.exe tools
 ./build/app/Suite.exe language
 ./build/app/Suite.exe market-online
+./build/app/Suite.exe history
+./build/app/Suite.exe history-route
+./build/app/Suite.exe history-limits
+./build/app/Suite.exe history-pages
 ```
+
+`history` 系列测试会生成虚构的临时对话和独立账号目录，通过本机 Codex app-server 验证切换、续聊、归档、冲突与列表分页。测试不会调用模型。
 
 `market-online` 会下载公开插件目录，测试校验、回退和重新识别。`tests/provider.py` 接受官方 Codex CLI 路径，在本机回环地址和临时目录中模拟中转请求。`tests/Packages.ps1` 仅适用于有对应签名清单的构建，会临时安装、启动和卸载启动器，建议在干净的测试环境运行。
 
 ## 开源与致谢
 
-本版本依照 [GNU AGPL v3.0](LICENSE) 发布。直接复用了 [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus/tree/52538d963f30740ac0fb37fa6a0eccdf5168d210) 的官方账号选择和标识函数，将登录状态控制、邮箱脱敏、语言恢复及插件目录修复逻辑适配到 Windows 启动器。浏览器授权使用官方 `codex login` 流程。安装管理部分源自 [Codex App Manager](https://github.com/Wangnov/Codex-App-Manager)。
+本版本依照 [GNU AGPL v3.0](LICENSE) 发布。直接复用了 [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus/tree/52538d963f30740ac0fb37fa6a0eccdf5168d210) 的官方账号选择和标识函数，将登录状态控制、邮箱脱敏、语言恢复、插件目录修复及本地对话同步逻辑适配到 Windows 启动器。浏览器授权使用官方 `codex login` 流程。安装管理部分源自 [Codex App Manager](https://github.com/Wangnov/Codex-App-Manager)。
 
 每处复用的源文件、版本、修改内容与依赖许可见 [NOTICE.md](NOTICE.md) 和 [licenses](licenses)。AI Whale 是独立第三方项目，与 OpenAI 或 Microsoft 无隶属关系。Codex 应用和插件由各自的提供方分发。

@@ -16,12 +16,15 @@ namespace AIWhale {
     }
     internal sealed class Preferences {
         public bool dark { get; set; }
+        public bool historySync { get; set; }
         public string selected { get; set; }
         public string mode { get; set; }
         public string channel { get; set; }
         public OfficialSummary defaultSummary {get;set;}
         public List<Profile> profiles { get; set; }
         public Preferences() {
+            // Older saved profiles lack this field. Explicit opt-outs survive upgrades.
+            historySync=true;
             profiles=new List<Profile>();
             selected="";
             mode="direct";
@@ -39,6 +42,11 @@ namespace AIWhale {
             return prefs;
         }
         internal void Save() { IO.Protect(IO.Data("prefs.dpapi"), IO.Utf8.GetBytes(IO.Serialize(this))); }
+        internal void SetHistorySync(bool enabled) {
+            bool before=historySync;
+            historySync=enabled;
+            try {Save();} catch {historySync=before;throw;}
+        }
         internal Profile Prepare(string name) {
             name=(name??"").Trim();
             if(name.Length==0){

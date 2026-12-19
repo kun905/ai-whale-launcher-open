@@ -39,13 +39,16 @@ function Get-PinnedPackage([string]$Name,[string]$Archive,[string[]]$Urls,[strin
 }
 Get-PinnedPackage webview webview.zip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg' CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B
 Get-PinnedPackage tomlyn tomlyn.nupkg 'https://api.nuget.org/v3-flatcontainer/tomlyn/0.19.0/tomlyn.0.19.0.nupkg' 4CFC3A2B5273375154C864A900D1EEE650D6DA614DD6C8346A930D28C3815FEF
+Get-PinnedPackage json-13.0.4 json-13.0.4.nupkg 'https://api.nuget.org/v3-flatcontainer/newtonsoft.json/13.0.4/newtonsoft.json.13.0.4.nupkg' F09081D457405BAF35A973FA0C50D6BF272ED683F2568C5A620A49DA952F6529
+Get-PinnedPackage zstd-1.5.7 zstd-1.5.7.zip 'https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-v1.5.7-win64.zip' ACB4E8111511749DC7A3EBEDCA9B04190E37A17AFEB73F55D4425DBF0B90FAD9
 $lib="$Cache/webview/lib/net462"
 $bin="$PSScriptRoot/build/app"
 foreach($dll in @("$lib/Microsoft.Web.WebView2.Core.dll","$lib/Microsoft.Web.WebView2.WinForms.dll","$Cache/webview/runtimes/win-x64/native/WebView2Loader.dll","$Cache/tomlyn/lib/netstandard2.0/Tomlyn.dll")){
     Copy-Item -LiteralPath $dll -Destination "$bin/" -Force
 }
 if(!(Test-Path "$bin/licenses")){New-Item -Path "$bin/licenses" -ItemType Directory|Out-Null}
-Copy-Item -LiteralPath 'licenses/WebView2.txt','licenses/Tomlyn.txt','licenses/Codex-App-Manager.txt','licenses/NSIS.txt' -Destination "$bin/licenses/" -Force
+Copy-Item -LiteralPath "$Cache/json-13.0.4/lib/net45/Newtonsoft.Json.dll","$Cache/zstd-1.5.7/zstd-v1.5.7-win64/dll/libzstd.dll" -Destination "$bin/" -Force
+Copy-Item -LiteralPath 'licenses/WebView2.txt','licenses/Tomlyn.txt','licenses/Codex-App-Manager.txt','licenses/NSIS.txt','licenses/Newtonsoft.Json.txt','licenses/Zstandard.txt' -Destination "$bin/licenses/" -Force
 Copy-Item -LiteralPath 'LICENSE','NOTICE.md','packaging/使用说明.txt' -Destination "$bin/" -Force
 $js=(@('codex-plus.js','app.js') | ForEach-Object { [IO.File]::ReadAllText("$PSScriptRoot/ui/$_").Replace([string][char]13,'') }) -join ([string][char]10+";"+[string][char]10)
 $hash=[Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($js)))
@@ -57,10 +60,11 @@ if($LASTEXITCODE){throw 'Credential helper build failed'}
 $main=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/r:$fw/netstandard.dll",'/r:build\app\Tomlyn.dll','/r:build\app\Microsoft.Web.WebView2.WinForms.dll','/r:build\app\Microsoft.Web.WebView2.Core.dll','/resource:build\index.html,ui','/resource:build\WhaleAuth.exe,auth','/resource:resources\update-public.xml,publicKey','/win32icon:resources\whale.ico','src\Settings.cs','src\Updates.cs','src\Desktop.cs','src\MainForm.cs','src\Actions.cs','src\Program.cs')
 $main+=@('/r:System.IO.Compression.dll','/r:System.Xml.Linq.dll','src\Official.cs','src\Catalog.cs','src\Packages.cs')
 $main+=@('src\Setup.cs','src\SignIn.cs','src\CodexAppServer.cs','src\Language.cs','src\CuratedMarket.cs')
+$main+=@('/r:build\app\Newtonsoft.Json.dll','src\History.cs','src\HistoryFile.cs','src\HistoryZstd.cs')
 & $csc /target:winexe /out:build\app\AIWhaleLauncher.exe @common @main
 if($LASTEXITCODE){throw 'Launcher build failed'}
 if(Test-Path tests\Suite.cs){
-    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main tests\Suite.cs
+    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main tests\Suite.cs tests\HistoryTests.cs
     if($LASTEXITCODE){throw 'Test build failed'}
     & "$bin/Suite.exe"
     if($LASTEXITCODE){throw 'Test failed'}
@@ -77,7 +81,7 @@ $prefix="AI-Whale-Launcher-$version-windows-x64"
 $setup="$prefix-setup.exe"
 $portable="$prefix-portable.zip"
 [IO.File]::WriteAllText("$bin/portable.txt","AI Whale Launcher $version - Windows x64",$utf8)
-$files='AIWhaleLauncher.exe','WebView2Loader.dll','Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','Tomlyn.dll','使用说明.txt','portable.txt','licenses','LICENSE','NOTICE.md'
+$files='AIWhaleLauncher.exe','WebView2Loader.dll','Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','Tomlyn.dll','Newtonsoft.Json.dll','libzstd.dll','使用说明.txt','portable.txt','licenses','LICENSE','NOTICE.md'
 $exact=@($files|ForEach-Object{Join-Path $bin $_})
 Compress-Archive -LiteralPath $exact -DestinationPath "dist/$portable" -Force
 $h1=(Get-FileHash "dist/$setup").Hash.ToLower()

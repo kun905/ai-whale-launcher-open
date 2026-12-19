@@ -114,6 +114,69 @@ bind('language-help',()=>{
 })
 bind('language-apply',()=>post('language',state.language?.managed?'restore':'chinese'))
 bind('source-code',()=>post('source'))
+const historyEnabled=()=>state.historySync!==false
+const setHistory=value=>post('history-sync',value?'on':'off')
+bind('history-toggle',()=>setHistory(!historyEnabled()))
+function openHistory(){
+  if(!$('history-dialog').open)$('history-dialog').showModal()
+  $('history-close').focus()
+}
+bind('history-quick',openHistory)
+bind('history-details',openHistory)
+bind('history-close',()=>$('history-dialog').close())
+bind('history-now',()=>{
+  $('history-dialog').close()
+  if(!historyEnabled()){setHistory(true);return}
+  post('history-now')
+})
+bind('history-stop',()=>post('cancel'))
+$('history-running').addEventListener('cancel',e=>{e.preventDefault();post('cancel')})
+let recent=[],recentPage=0
+bind('history-list',()=>{
+  $('history-dialog').close()
+  post('history-list')
+})
+const historyScope=s=>s.mode==='relay'?'AI Whale':s.profiles.find(p=>p.id===s.selected)?.title||'默认账号'
+const canReadHistory=s=>s.mode==='relay'?!!s.account&&s.connected:!!s.verified
+function drawRecent(){
+  if(!$('recent-dialog').open)return
+  const keyword=$('recent-search').value.toLowerCase().trim()
+  const hits=keyword?recent.filter(t=>t.title.toLowerCase().includes(keyword)):recent
+  const count=innerHeight<500?2:innerHeight<580?3:4
+  const pages=Math.max(1,Math.ceil(hits.length/count))
+  recentPage=Math.min(Math.max(0,recentPage),pages-1)
+  $('recent-prev').disabled=recentPage===0
+  $('recent-next').disabled=recentPage===pages-1
+  label('recent-page',(recentPage+1)+' / '+pages)
+  const list=$('recent-list')
+  list.replaceChildren()
+  if(!hits.length)child(list,'p','',keyword?'找不到匹配的对话':'暂无可打开的未归档对话。请查看同步详情。')
+  for(const item of hits.slice(count*recentPage,count*(recentPage+1))){
+    const row=child(list,'button','wl-recent-row')
+    row.type='button'
+    row.title=item.title
+    row.disabled=!!state.busy
+    child(row,'b','',item.title)
+    child(row,'time','',item.date)
+    child(row,'span','','打开 ↗')
+    row.onclick=()=>{
+      if(state.busy)return
+      post('history-open',item.id)
+      $('recent-dialog').close()
+    }
+  }
+}
+bind('recent-close',()=>$('recent-dialog').close())
+bind('recent-prev',()=>{recentPage--;drawRecent()})
+bind('recent-next',()=>{recentPage++;drawRecent()})
+$('recent-search').oninput=()=>{recentPage=0;drawRecent()}
+$('recent-dialog').addEventListener('close',()=>{
+  recent=[];recentPage=0
+  $('recent-search').value=''
+  $('recent-list').replaceChildren()
+  label('recent-scope','')
+  post('history-dismiss')
+})
 bind('scan',()=>{if(markets)drawMarkets(null);else post('scan')})
 bind('restore',()=>confirmAction('恢复官方提供商？','只移除本工具写入默认配置的 AI Whale 设置。请先退出 Codex。','恢复配置',()=>post('restore')))
 bind('update',()=>post('check'));bind('check',()=>post('check'));bind('releases',()=>post('releases'))
@@ -280,8 +343,48 @@ function drawMarkets(list){
     }
   }
 }
+function drawHistory(s,scope){
+  const on=historyEnabled(), result=s.history, warning=!!(on&&result?.warnings)
+  const canSync=canReadHistory(s)
+  const status=on?(result?.summary||'启动前同步官方和中转账号的历史'):'已关闭 · 保留各账号现有记录'
+  $('history-toggle').setAttribute('aria-checked',String(on))
+  $('history-toggle').disabled=!!s.busy
+  $('history-toggle').title=on?'关闭本机对话同步':'开启本机对话同步'
+  $('history-quick').dataset.state=warning?'warning':on?'on':'off'
+  label('history-summary',s.historyProgress||status)
+  label('history-label',warning?'查看同步详情':on?'本机历史同步已开':'本机历史同步已关')
+  $('history-quick').title=on?'只在本机合并。继续对话时会使用当前服务商。':'在本机工具中管理对话同步'
+  label('official-help',on?'各账号独立登录，共用本机对话':'每个账号的登录信息独立保存')
+  label('sync-mode',on?'已开启。启动前，自动将这台电脑上启动器各账号的历史同步到「'+scope+'」。':'已关闭。开启后，下次启动前会自动同步官方和 AI Whale 账号的本机对话。')
+  const lines=[]
+  if(on&&result){
+    lines.push('新增 '+result.added+' 条，更新 '+result.updated+' 条')
+    if(result.conflicts)lines.push(result.conflicts+' 条存在不同分支，已保留各自版本。')
+    if(result.skipped)lines.push(result.skipped+' 项暂不支持或正在使用，已跳过。')
+    if(result.pending)lines.push(result.pending+' 项尚未确认，请退出 Codex 后重试。')
+    if(result.filtered)lines.push(result.filtered+' 条可能受账号筛选影响，可在「本机对话」查找。')
+    if(result.removed)lines.push(result.removed+' 条曾在本机移除，未自动恢复。')
+  }else lines.push('支持多账号、归档和对话标题。登录凭证、密钥和分组仍各自独立。')
+  if(on&&!canSync)lines.push('如需立即同步，请先登录所选账号。')
+  label('history-info',lines.join('\n'))
+  $('history-info').dataset.alert=String(warning)
+  label('history-now',on?'立即同步':'开启同步')
+  $('history-now').disabled=!!s.busy || (on&&!canSync)
+  $('history-list').disabled=!!s.busy || !on || !canSync
+  if($('recent-dialog').open){
+    if(!canSync || !on)$('recent-dialog').close()
+    else for(const btn of $('recent-list').querySelectorAll('button'))btn.disabled=!!s.busy
+  }
+  const running=$('history-running')
+  if(s.historyProgress){
+    if($('history-dialog').open)$('history-dialog').close()
+    label('history-working',s.historyProgress)
+    if(!running.open)running.showModal()
+  }else if(running.open)running.close()
+}
 function drawTools(s){
-  const scope=s.mode==='relay'?'AI Whale':s.profiles.find(p=>p.id===s.selected)?.title||'默认账号'
+  const scope=historyScope(s)
+  drawHistory(s,scope)
   const lang=s.language||{unavailable:true}
   const status=lang.unavailable?'无法读取设置':lang.changed?'已手动更改':lang.chinese?'简体中文':'使用原语言'
   const summary=status+' · '+scope
@@ -306,7 +409,7 @@ function draw(){
   label('version',s.version?'Windows · '+(s.channel==='portable'?'便携版':'MSIX')+' '+s.version:'Windows · 尚未安装')
   label('install',s.version?'安装与更新':'安装 Codex')
   drawPackages()
-  label('provider',({direct:'启动器使用独立配置',relay:'可移除旧版写入默认目录的 AI Whale 设置',external:'已保留原配置，启动器使用独立目录'})[s.provider])
+  $('restore').title='可移除旧版写入默认目录的 AI Whale 设置'
   hide('restore',s.provider!=='relay')
   label('update-label',(s.portable?'便携版':'安装版')+' · '+s.updateLabel)
   hide('banner',!s.latest)
@@ -345,6 +448,7 @@ function draw(){
       const group=allowed(a).find(g=>g.id===a.group_id)
       if(!group)action=allowed(a).length?'请先选择本机分组':'暂无可用 GPT 分组'
       hint=!group?'选择只在这台电脑生效，其他设备保持原分组':!a.enabled?'当前授权或分组不可用，请核对分组和限额':group.subscription?'本机使用订阅分组，套餐用尽后不会自动扣余额':'本机按余额计费，可在网站为本机设置限额'
+      if(group&&a.enabled&&historyEnabled())hint='本机历史同步已开，续聊上下文将发往 AI Whale'
       $('primary').disabled=s.busy||!a.enabled||!group
     }
   }
@@ -366,6 +470,8 @@ bridge.addEventListener('message',e=>{
       hide('language-guide',true)
       $('language-help').setAttribute('aria-expanded','false')
       if($('dialog').open)$('dialog').close()
+      if($('history-dialog').open)$('history-dialog').close()
+      if($('recent-dialog').open)$('recent-dialog').close()
     }
     if(state && ((!state.version&&data.version) || (state.channel!==data.channel&&data.version))){
       showInstaller=false;page(false)
@@ -378,12 +484,21 @@ bridge.addEventListener('message',e=>{
     showProgress(data)
   }
   if(type==='tip')tip(data)
+  if(type==='history-list' && state?.version && historyEnabled() && canReadHistory(state)){
+    recent=data;recentPage=0
+    if($('history-running').open)$('history-running').close()
+    label('recent-scope','选择后用「'+historyScope(state)+'」打开。继续发消息时会使用该服务商。'+(data.length>=2000?'仅列出最近 2,000 条。':''))
+    if(!$('recent-dialog').open)$('recent-dialog').showModal()
+    drawRecent()
+    $('recent-search').focus()
+  }
   if(type==='markets')drawMarkets(data)
 })
 window.addEventListener('resize',()=>{
   if(!state||!state.version||$('main').hidden)return
   drawProfiles()
   if(markets)drawMarkets(markets)
+  drawRecent()
 })
 post('ready')
 })()

@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Web.WebView2.Core;
 
 namespace AIWhale {
-    internal static class Suite {
+    internal static partial class Suite {
         static int total;
         static void Test(bool flag,string name) {
             if(!flag)throw new Exception("FAILED: "+name);
@@ -58,9 +58,9 @@ namespace AIWhale {
             File.Delete(IO.SessionFile);
         }
         static void Versions(){
-            Test(Updates.IsNewer(new Updates.Release{tag_name="v0.1.3"},"0.1.3-beta.1") &&
-                !Updates.IsNewer(new Updates.Release{tag_name="v0.1.2"},"0.1.3-beta.1") &&
-                !Updates.IsNewer(new Updates.Release{tag_name="v0.1.3-beta.1",prerelease=true},"0.1.2"),"beta will see final release, stable ignores beta");
+            Test(Updates.IsNewer(new Updates.Release{tag_name="v0.1.3"},"0.1.3-beta.2") &&
+                !Updates.IsNewer(new Updates.Release{tag_name="v0.1.2"},"0.1.3-beta.2") &&
+                !Updates.IsNewer(new Updates.Release{tag_name="v0.1.3-beta.2",prerelease=true},"0.1.2"),"beta will see final release, stable ignores beta");
             Test(Newer("v0.1.1") && Newer("v0.10.0") && Newer("v1.0.0"),"new releases");
             Test(!Newer("v0.0.9") && !Newer("v0.1.0") && !Newer("v0.1.0-beta") && !Newer("v1.2.3/a"),"reject invalid, same and older");
             Test(!Updates.IsNewer(new Updates.Release{tag_name="v9.0.0",draft=true},"0.1.0") && !Updates.IsNewer(new Updates.Release{tag_name="v9.0.0",prerelease=true},"0.1.0"),"exclude previews");
@@ -84,7 +84,11 @@ namespace AIWhale {
                 Test(new Provider(relay).State()=="relay" && new Provider(official).State()=="direct" && File.ReadAllText(file)==toml,"custom configuration preserved on both routes");
             }
             var d=new StoreApp{PathName="placeholder.exe"};
+            string originalDb=Environment.GetEnvironmentVariable("CODEX_SQLITE_HOME");
+            Environment.SetEnvironmentVariable("CODEX_SQLITE_HOME",original);
             var info=d.LaunchInfo(relay);
+            Environment.SetEnvironmentVariable("CODEX_SQLITE_HOME",originalDb);
+            Test(info.EnvironmentVariables["CODEX_SQLITE_HOME"]==null && !info.Arguments.Contains("codex://"),"normal launch uses isolated native index and no deep link");
             Test(info.EnvironmentVariables["CODEX_HOME"]==relay && info.Arguments.Contains(relay) && info.EnvironmentVariables["OPENAI_API_KEY"]==null,"route isolated from inherited account and browser profile");
             var next=prefs.Prepare("");
             Test(!prefs.profiles.Any() && next.title=="账号 1","pending authorization is not recorded");
@@ -378,6 +382,14 @@ namespace AIWhale {
                     await WaitForControl(web,"document.querySelector('#wl-list .wl-profile:enabled')");
                     await web.ExecuteScriptAsync("document.querySelector('#wl-open-tools').click()");
                     await WaitForControl(web,"document.querySelector('#wl-language-apply:enabled')");
+                    string history="document.querySelector('#wl-history-toggle:enabled')";
+                    await WaitForControl(web,history+"?.getAttribute('aria-checked')==='true'");
+                    await web.ExecuteScriptAsync(history+".click()");
+                    await WaitForControl(web,history+"?.getAttribute('aria-checked')==='false'");
+                    Test(!Preferences.Load().historySync,"history switch off persisted by native bridge");
+                    await web.ExecuteScriptAsync(history+".click()");
+                    await WaitForControl(web,history+"?.getAttribute('aria-checked')==='true'");
+                    Test(Preferences.Load().historySync,"history switch on persisted by native bridge");
                     string home=Preferences.Load().ActiveHome();
                     Test(!Language.Status(home).managed,"unmanaged language before UI command");
                     await web.ExecuteScriptAsync("document.querySelector('#wl-language-apply').click()");
@@ -435,6 +447,7 @@ namespace AIWhale {
                 Directory.CreateDirectory(IO.Root);
                 Environment.SetEnvironmentVariable("CODEX_HOME",IO.Data("fake-home"));
                 Config();Versions();Isolation();BrowserLogin();SetupAndSignIn();AccountDetails();
+                HistoryBasics();
                 var prefix="plugins-"+CuratedMarket.Revision+"/";
                 Test(CuratedMarket.Relative(prefix+"plugins/foo/")==@"plugins\foo" &&
                     new[]{"../other","dir/../../other","test:stream","other\\file","/absolute",".git/config","prn.txt","bad./abc"}
@@ -443,6 +456,10 @@ namespace AIWhale {
                 if(args.Length>0 && args[0]=="tools")LocalToolWindow();
                 if(args.Length>0 && args[0]=="first")FirstRunWindow();
                 var desktop=StoreApp.Find();
+                if(args.Length>0 && args[0]=="history")HistoryTests(desktop);
+                if(args.Length>0 && args[0]=="history-route")HistoryRoute(desktop);
+                if(args.Length>0 && args[0]=="history-limits")HistoryLimits(desktop);
+                if(args.Length>0 && args[0]=="history-pages")HistoryPages(desktop);
                 if(args.Length>1 && args[0]=="market")MarketTest(desktop,File.ReadAllBytes(args[1]));
                 if(args.Length>0 && args[0]=="market-online"){
                     System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;

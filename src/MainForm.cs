@@ -22,6 +22,10 @@ namespace AIWhale {
         string signedHome,authTitle="";
         PackageStep packageProgress;
         CancellationTokenSource officialLogin,packageTask;
+        CancellationTokenSource historyTask;
+        string historyProgress="",historyOwner="";
+        HistoryResult historyResult;
+        System.Collections.Generic.List<LocalConversation> historyChoices;
         Account account;
         CancellationTokenSource pairing;
         string latest="",code="",updateLabel="启动时检查 GitHub 正式版";
@@ -47,6 +51,7 @@ namespace AIWhale {
             installWatch.Tick+=async (s,e)=>{if(!Ready && !busy && initialized && !IsDisposed)await InspectChange();};
             refresh.Tick+=async (s,e)=>{if(Ready && !busy && hasSession && prefs.mode=="relay" && WindowState!=FormWindowState.Minimized)await RefreshQuiet();};
             FormClosing+=(s,e)=>{
+                if(historyTask!=null){historyTask.Cancel();Tip("正在安全停止对话同步，请稍后关闭。");e.Cancel=true;return;}
                 if(toolProgress!=""){Tip("正在处理本机设置，请稍后关闭。");e.Cancel=true;return;}
                 if(packageTask!=null){
                     if(packageProgress!=null && packageProgress.cancellable)packageTask.Cancel();
@@ -112,6 +117,8 @@ namespace AIWhale {
                 authTitle,packageProgress,verified=signedHome!=null && prefs.SelectedHome()==signedHome,
                 busy,account=Ready?account:null,code,connected=Ready && hasSession,provider,mode=prefs.mode,dark=prefs.dark,
                 defaultSummary=Ready && prefs.mode=="direct"?prefs.defaultSummary:null,
+                historySync=prefs.historySync,historyProgress,
+                history=Ready && historyOwner==prefs.ActiveHome()?historyResult:null,
                 language=Ready?Language.Status(prefs.ActiveHome()):null,toolProgress,
                 profiles=Ready && prefs.mode=="direct"?prefs.profiles:new System.Collections.Generic.List<Profile>(),selected=Ready?prefs.selected:""
             });

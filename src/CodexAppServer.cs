@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 namespace AIWhale {
     // Short-lived stdio only. Never bind a listener, expose an arbitrary RPC
     // bridge, forward notifications, or put server output in logs/UI.
-    internal sealed class CodexAppServer : IDisposable {
+    internal sealed partial class CodexAppServer : IDisposable {
         sealed class Error { public int code {get;set;} }
         sealed class Box<T> where T:class {
             public int? id {get;set;}
@@ -26,6 +26,20 @@ namespace AIWhale {
             public string workspaceName {get;set;}
         }
         sealed class AccountRead { public Identity account {get;set;} }
+        internal sealed class Conversation {
+            public string id {get;set;}
+            public string name {get;set;}
+            public string modelProvider {get;set;}
+            public string path {get;set;}
+            public string preview {get;set;}
+            public long updatedAt {get;set;}
+        }
+        sealed class DialogRead { public Conversation thread {get;set;} }
+        sealed class LocalList {
+            public Conversation[] data {get;set;}
+            public string nextCursor {get;set;}
+        }
+        sealed class EmptyResponse {}
         sealed class LayerName { public string type {get;set;} }
         sealed class Layer {
             public LayerName name {get;set;}
@@ -59,8 +73,15 @@ namespace AIWhale {
                 Write(new {method="initialized",@params=new {}});
             }catch{Dispose();throw;}
         }
+        static string NormalPath(string path){
+            // A thread resumed on Windows may be indexed with the standard
+            // extended-length prefix even if it was created with a DOS path.
+            if(path.StartsWith(@"\\?\",StringComparison.Ordinal) && path.Length>=7 &&
+                Char.IsLetter(path[4]) && path[5]==':' && path[6]=='\\')path=path.Substring(4);
+            return Path.GetFullPath(path).TrimEnd('\\');
+        }
         static bool SamePath(string a,string b){
-            return String.Equals(Path.GetFullPath(a).TrimEnd('\\'),Path.GetFullPath(b).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
+            return String.Equals(NormalPath(a),NormalPath(b),StringComparison.OrdinalIgnoreCase);
         }
         static Notice Unavailable(){
             return new Notice("当前版本的 Codex 无法完成此操作，请更新桌面端，再试一次。");
@@ -92,6 +113,54 @@ namespace AIWhale {
             var data=Call<AccountRead>("account/read",new {refreshToken=false}).account;
             if(data==null || data.type!="chatgpt")return null;
             return OfficialSummary.From(data.email,data.planType,data.workspaceName);
+        }
+        // Use the official local store to refresh the active profile's index.
+        // Do not resume a live thread, invoke tools, or start a turn.
+        internal Conversation IndexHistory(string id,string expected,string provider){
+            var thread=Call<DialogRead>("thread/read",new {threadId=id,includeTurns=false}).thread;
+            // The CLI exposes the logical .jsonl name of compressed rollouts.
+            if(thread==null || thread.id!=id || String.IsNullOrEmpty(thread.path) || thread.modelProvider!=provider ||
+               !(SamePath(thread.path,expected) || (expected.EndsWith(".jsonl.zst",StringComparison.Ordinal) &&
+                 SamePath(thread.path+".zst",expected) && !File.Exists(thread.path))))
+                throw new Notice("Codex 返回的会话目录或当前通道与预期不符，已保留原记录。");
+            return thread;
+        }
+        internal void SetHistoryName(string id,string name){
+            Call<EmptyResponse>("thread/name/set",new {threadId=id,name});
+        }
+        internal IEnumerable<Conversation> LocalHistory(string provider){
+            string cursor=null;
+            // No account or service credentials leave this profile. This
+            // on-demand view uses the native local history list, never a
+            // remote endpoint. The native app decides if a link can open.
+            var cursors=new HashSet<string>();
+            for(int i=0;i<100;i++){
+                var page=Call<LocalList>("thread/list",new {
+                    limit=20,archived=false,sortKey="updated_at",modelProviders=new[]{provider},useStateDbOnly=true,cursor
+                });
+                if(page.data==null)throw Unavailable();
+                foreach(var thread in page.data)if(thread!=null && thread.modelProvider==provider)yield return thread;
+                cursor=page.nextCursor;
+                if(String.IsNullOrEmpty(cursor) || !cursors.Add(cursor))yield break;
+            }
+        }
+        internal HashSet<string> FilteredHistory(string[] ids,bool archived){
+            // Compare public list results. Never alter an account filter,
+            // creator identity or account-owned renderer preferences.
+            if(ids.Length==0 || ids.Length>32)throw new ArgumentException();
+            var all=Call<LocalList>("thread/list",new {includedThreadIds=ids,limit=32,archived,useStateDbOnly=true,
+                currentAccountOnly=false});
+            var own=Call<LocalList>("thread/list",new {includedThreadIds=ids,limit=32,archived,useStateDbOnly=true,
+                currentAccountOnly=true});
+            var result=new HashSet<string>();
+            if(all.data==null || own.data==null)throw Unavailable();
+            foreach(var item in all.data)result.Add(item.id);
+            foreach(var item in own.data)result.Remove(item.id);
+            return result;
+        }
+        internal void ArchiveHistory(string id,bool archived){
+            if(archived)Call<EmptyResponse>("thread/archive",new {threadId=id});
+            else Call<DialogRead>("thread/unarchive",new {threadId=id});
         }
         internal string UserVersion(){
             var result=Call<Layers>("config/read",new {includeLayers=true});
