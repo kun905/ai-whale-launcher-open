@@ -124,6 +124,7 @@ namespace AIWhale {
                 defaultSummary=Ready && prefs.mode=="direct"?prefs.defaultSummary:null,
                 historySync=prefs.historySync,historyProgress,historyFound,canUndoRelay=prefs.mode=="relay" && Provider.CanUndo,
                 historyOriginals=prefs.importOriginals,customSource=!String.IsNullOrEmpty(prefs.historyFolder),
+                syncProjects=prefs.syncProjects,
                 history=Ready && historyOwner==prefs.ActiveHome()?historyResult:null,
                 language=Ready?Language.Status(prefs.ActiveHome()):null,toolProgress,
                 profiles=Ready && prefs.mode=="direct"?prefs.profiles:new System.Collections.Generic.List<Profile>(),selected=Ready?prefs.selected:""

@@ -18,6 +18,7 @@ namespace AIWhale {
     internal sealed class Preferences {
         public bool dark { get; set; }
         public bool historySync { get; set; }
+        public bool syncProjects { get; set; }
         public bool importOriginals { get; set; }
         public string historyFolder { get; set; }
         public string selected { get; set; }
@@ -29,6 +30,7 @@ namespace AIWhale {
         public Preferences() {
             // Older saved profiles lack this field. Explicit opt-outs survive upgrades.
             historySync=true;
+            syncProjects=true;
             importOriginals=true;
             profiles=new List<Profile>();
             selected="";
@@ -57,6 +59,11 @@ namespace AIWhale {
             var previous=historyFolder;
             importOriginals=enabled;historyFolder=folder;
             try{Save();}catch{importOriginals=old;historyFolder=previous;throw;}
+        }
+        internal void SetProjectSync(bool enabled){
+            bool old=syncProjects;
+            syncProjects=enabled;
+            try{Save();}catch{syncProjects=old;throw;}
         }
         internal Profile Prepare(string name) {
             name=(name??"").Trim();
@@ -349,6 +356,18 @@ namespace AIWhale {
                 return first.Length==second.Length && first.Select((x,i)=>SameSettings(x,second[i])).All(x=>x);
             }
             return a.Equals(b);
+        }
+        // A closed, inactive relay profile is never launched or repaired
+        // during a read-only scan. Accept harmless desktop formatting changes
+        // only when the parsed relay definition is still exactly ours.
+        internal bool IsRelaySource(string text){
+            if(!RelayHome)return false;
+            var settings=Parse(text);
+            var expected=Table(Table(Parse(Block()),"model_providers"),Id);
+            if(Value(settings,"model_provider")!=Id ||
+                !SameSettings(Table(Table(settings,"model_providers"),Id),expected))return false;
+            VerifyOfficial(Parse(RepairManaged(text)));
+            return true;
         }
         // Codex can move the trailing marker past [desktop], [projects] and
         // other user tables. Do not remove text between markers. Only replace

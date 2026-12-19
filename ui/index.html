@@ -200,14 +200,18 @@
           <h2 id="wl-sync-title">本机对话同步</h2>
           <p id="wl-sync-mode"></p>
           <section class="wl-history-info" id="wl-history-info"></section>
+          <section class="wl-source-row" id="wl-project-row">
+            <span><b id="wl-project-title">同步项目文件夹</b><small>保留项目名和对话归属，不复制文件</small></span>
+            <button id="wl-project-toggle" role="switch" aria-checked="true" aria-labelledby="wl-project-title" class="wl-switch" type="button"><span></span></button>
+          </section>
           <button type="button" class="wl-source-link" id="wl-history-folders" aria-haspopup="dialog"><span id="wl-history-source-label">原 Codex 历史</span><span>管理来源 ›</span></button>
           <p class="wl-privacy">只在本机合并。续聊上下文会发给所选服务商。关闭同步会保留已有副本。</p>
           <div><button type="button" id="wl-history-list" class="wl-small" aria-haspopup="dialog">本机对话</button><button type="button" id="wl-history-close" class="wl-small">关闭</button><button type="button" id="wl-history-now" class="wl-primary">立即同步</button></div>
         </dialog>
         <dialog id="wl-source-dialog" aria-labelledby="wl-source-title">
           <h2 id="wl-source-title">原 Codex 历史</h2>
-          <p>从这台电脑的 .codex 和 CODEX_HOME 读取对话。原目录保持只读，登录和配置文件不会导入。</p>
-          <section class="wl-source-row"><b id="wl-import-title">导入原有对话</b><button id="wl-import-toggle" role="switch" aria-checked="true" aria-labelledby="wl-import-title" class="wl-switch" type="button"><span></span></button></section>
+          <p>只读检查本机 .codex 和 CODEX_HOME。不会导入登录信息、密钥或目录信任设置。</p>
+          <section class="wl-source-row"><b id="wl-import-title">导入原有记录</b><button id="wl-import-toggle" role="switch" aria-checked="true" aria-labelledby="wl-import-title" class="wl-switch" type="button"><span></span></button></section>
           <section id="wl-import-summary" class="wl-history-info" role="status"></section>
           <section class="wl-source-row"><button type="button" class="wl-text" id="wl-import-choose">选择历史目录…</button><button type="button" class="wl-text" id="wl-import-reset">移除手选目录</button><button type="button" class="wl-text" id="wl-import-check">重新检测</button></section>
           <div><button type="button" id="wl-import-close" class="wl-small">返回</button><button type="button" id="wl-import-now" class="wl-primary">立即同步</button></div>

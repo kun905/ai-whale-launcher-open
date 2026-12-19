@@ -2,8 +2,9 @@
 // Based on the provider_sync session scan, progress, tombstone and backup
 // design from BigPizzaV3/CodexPlusPlus 52538d9, licensed AGPL-3.0-only.
 // Copyright (c) 2026 BigPizzaV3 and CodexPlusPlus contributors.
-// AI Whale, 2026-12-19: only registered launcher homes, append-only merge,
-// no direct SQLite writes. The official app-server owns its local index.
+// AI Whale, 2026-12-19: append-only history merge in managed homes.
+// The official app-server owns its index. Desktop sidebar settings
+// are projected separately by ProjectSidebar after history indexing.
 using System;
 using System.IO;
 using System.Linq;
@@ -27,9 +28,18 @@ namespace AIWhale {
         public int originals {get;set;}
         public int available {get;set;}
         public int scanned {get;set;}
-        public int warnings {get{return skipped+conflicts+pending+filtered;}}
+        public int sourceProjects {get;set;}
+        public int projects {get;set;}
+        public int projectsAdded {get;set;}
+        public int grouped {get;set;}
+        public int missingProjects {get;set;}
+        public int projectsRemoved {get;set;}
+        public int projectIssues {get;set;}
+        public int warnings {get{return skipped+conflicts+pending+filtered+projectIssues+missingProjects;}}
         public string summary {get{
+            if(projectIssues+missingProjects>0)return "已同步 "+projects+" 个项目，部分项目需查看";
             if(warnings>0)return "已同步 "+(added+updated)+" 条，"+warnings+" 项需查看";
+            if(projects>0)return projects+" 个项目 · "+available+" 条对话"+(grouped>0?" · 新归类 "+grouped+" 条":"");
             if(added+updated>0)return "新增 "+added+" 条 · 更新 "+updated+" 条";
             if(removed>0)return "已保留本机删除记录";
             if(scanned==0)return "未找到对话，可选择原历史目录";
@@ -43,7 +53,7 @@ namespace AIWhale {
         public string date {get;set;}
         internal string path;
     }
-    internal sealed class HistorySync : IDisposable {
+    internal sealed partial class HistorySync : IDisposable {
         // Modified times are only cache invalidators. They never determine
         // which copy of the conversation is longer or wins a conflict.
         sealed class Entry {
@@ -56,6 +66,7 @@ namespace AIWhale {
         sealed class Ledger {
             public int format=1;
             public Dictionary<string,Entry> records=new Dictionary<string,Entry>();
+            public Dictionary<string,ProjectRecord> projects=new Dictionary<string,ProjectRecord>();
         }
         sealed class ThreadName {
             public string id {get;set;}
@@ -86,6 +97,7 @@ namespace AIWhale {
         HistorySync(Preferences prefs,string cli,Action<string> progress,CancellationToken cancel,bool force,Action beforeCommit){
             this.cli=cli;this.progress=progress;this.cancel=cancel;this.force=force;this.beforeCommit=beforeCommit;
             home=prefs.ActiveHome();
+            projectSync=prefs.syncProjects;
             bool relay=prefs.mode=="relay";
             key=relay?"Relay":String.IsNullOrEmpty(prefs.selected)?"Official":prefs.selected;
             provider=relay?Provider.Id:"openai";
@@ -122,7 +134,8 @@ namespace AIWhale {
                 if(new FileInfo(statePath).Length>64*1024*1024)throw new InvalidDataException();
                 before=File.ReadAllBytes(statePath);
                 ledger=JsonConvert.DeserializeObject<Ledger>(IO.Utf8.GetString(IO.Unprotect(statePath)));
-                if(ledger==null || ledger.format!=1 || ledger.records==null ||
+                if(ledger==null || ledger.format!=1 || ledger.records==null || ledger.projects==null ||
+                    ledger.projects.Values.Any(p=>p==null || p.roots==null || p.assigned==null || p.loose==null || p.displayed==null) ||
                     ledger.records.Values.Any(e=>e==null || e.ready==null || e.positions==null || e.filtered==null))throw new InvalidDataException();
             }catch{throw new Notice("无法读取本机同步记录，已保留全部对话。");}
         }
@@ -132,12 +145,14 @@ namespace AIWhale {
             var sealedBytes=System.Security.Cryptography.ProtectedData.Protect(bytes,null,System.Security.Cryptography.DataProtectionScope.CurrentUser);
             IO.Write(statePath,sealedBytes,before??new byte[0]);
         }
-        internal static void CheckHome(string folder,bool relay){
+        internal static void CheckHome(string folder,bool relay,bool readOnlySource=false){
             Provider.CheckDirectory(folder);
             var cfg=new Provider(folder);
             var state=cfg.State();
-            if(state!="direct" && !(relay && state=="relay"))throw new InvalidDataException();
-            var settings=Provider.Parse(IO.Utf8.GetString(cfg.Read()));
+            var text=IO.Utf8.GetString(cfg.Read());
+            if(state!="direct" && !(relay && (state=="relay" || readOnlySource && cfg.IsRelaySource(text))))
+                throw new InvalidDataException();
+            var settings=Provider.Parse(text);
             if(settings.ContainsKey("sqlite_home") || settings.ContainsKey("experimental_thread_store"))throw new InvalidDataException();
             foreach(var name in new[]{Live,Archived})Provider.CheckDirectory(Path.Combine(folder,name));
             HistoryFile.ValidatePath(Path.Combine(folder,"session_index.jsonl"));
@@ -213,7 +228,7 @@ namespace AIWhale {
         }
         void ScanHome(string owner,string root){
             var original=HistorySources.IsSource(owner)?root:null;
-            if(original==null)CheckHome(root,owner=="Relay");
+            if(original==null)CheckHome(root,owner=="Relay",owner!=key);
             else HistorySources.CheckDirectory(original,root);
             if(!Directory.Exists(root))return;
             var local=new Dictionary<string,HistoryFile>();
@@ -368,7 +383,7 @@ namespace AIWhale {
                     next=packed;
                 }
                 cancel.ThrowIfCancellationRequested();
-                if(server==null)server=new CodexAppServer(cli,home,cancel);
+                if(server==null)server=new CodexAppServer(cli,home,cancel,projectSync);
                 if(beforeCommit!=null)beforeCommit();
                 foreach(var file in set)file.CheckUnchanged();
                 HistoryFile.ValidatePath(current.PathName);
@@ -492,14 +507,15 @@ namespace AIWhale {
                 if(entry.positions.Keys.Any(k=>!HistorySources.IsSource(k) && seenHomes.Contains(k) && !set.Any(x=>x.Key==k))){
                     report.removed++;continue;
                 }
-                if(set.Count==1 && current!=null){report.untouched++;continue;}
+                if(set.Count==1 && current!=null){eligible.Add(id);report.untouched++;continue;}
                 string stamp=Stamp(set);
                 if(entry.stamp!=stamp)entry.ready.Clear();
-                if(!force && entry.stamp==stamp && entry.ready.Contains(key)){report.untouched++;continue;}
+                if(!force && entry.stamp==stamp && entry.ready.Contains(key)){eligible.Add(id);report.untouched++;continue;}
                 try{
                     var applied=Apply(id,set,entry,current);
                     if(applied==null)continue;
                     verify.Add(applied);
+                    eligible.Add(id);
                     entry.stamp=Stamp(set);
                     if(!entry.ready.Contains(key))entry.ready.Add(key);
                 }catch(HistoryConflict){report.conflicts++;}
@@ -507,6 +523,11 @@ namespace AIWhale {
             report.available=copies.Values.Count(set=>set.Any(item=>item.Target));
             CheckVisibility();
             report.filtered=copies.Keys.Count(id=>ledger.records.ContainsKey(id) && ledger.records[id].filtered.Contains(key));
+            // Project membership is independent of the rollout change stamp.
+            // Run even on beta.3 upgrades with zero new or modified messages.
+            try{SyncProjects(seenHomes);}
+            catch(OperationCanceledException){throw;}
+            catch(Exception){report.projectIssues++;}
             SaveLedger();
             return report;
         }

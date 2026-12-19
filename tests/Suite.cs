@@ -390,6 +390,17 @@ namespace AIWhale {
                     await web.ExecuteScriptAsync(history+".click()");
                     await WaitForControl(web,history+"?.getAttribute('aria-checked')==='true'");
                     Test(Preferences.Load().historySync,"history switch on persisted by native bridge");
+                    await web.ExecuteScriptAsync("document.querySelector('#wl-history-details').click()");
+                    string projects="document.querySelector('#wl-project-toggle:enabled')";
+                    await WaitForControl(web,projects+"?.getAttribute('aria-checked')==='true'");
+                    await web.ExecuteScriptAsync(projects+".click()");
+                    await WaitForControl(web,projects+"?.getAttribute('aria-checked')==='false'");
+                    Test(!Preferences.Load().syncProjects && Preferences.Load().historySync,
+                        "project toggle persists independently of the history toggle");
+                    await web.ExecuteScriptAsync(projects+".click()");
+                    await WaitForControl(web,projects+"?.getAttribute('aria-checked')==='true'");
+                    Test(Preferences.Load().syncProjects,"project switch re-enabled through native WebView2 bridge");
+                    await web.ExecuteScriptAsync("document.querySelector('#wl-history-close').click()");
                     string home=Preferences.Load().ActiveHome();
                     Test(!Language.Status(home).managed,"unmanaged language before UI command");
                     await web.ExecuteScriptAsync("document.querySelector('#wl-language-apply').click()");
@@ -458,7 +469,8 @@ namespace AIWhale {
                 if(args.Length>0 && args[0]=="first")FirstRunWindow();
                 var desktop=StoreApp.Find();
                 if(args.Length==3 && args[1]=="--desktop" &&
-                   new[]{"original","reopen","history","history-limits","history-pages","history-route","language"}.Contains(args[0])){
+                   new[]{"original","reopen","history","history-limits","history-pages","history-route","language",
+                       "projects","project-db","project-fresh","project-existing"}.Contains(args[0])){
                     desktop=Packages.ResolveSelected(args[2]);
                     if(desktop==null || !desktop.External)throw new Exception("Choose a full portable desktop");
                     desktop.CheckReady();
@@ -466,6 +478,10 @@ namespace AIWhale {
                 }
                 if(args.Length>0 && args[0]=="reopen")Reopen(desktop);
                 if(args.Length>0 && args[0]=="original")OriginalHistory(desktop);
+                if(args.Length>0 && args[0]=="projects")ProjectTests(desktop);
+                if(args.Length>0 && args[0]=="project-db")ProjectDatabase(desktop);
+                if(args.Length>0 && (args[0]=="project-fresh" || args[0]=="project-existing"))
+                    WindowProjects(desktop,args[0]=="project-fresh");
                 if(args.Length>1 && args[0]=="recognize")Recognition(desktop,args[1]);
                 if(args.Length>1 && args[0]=="msix-check")CheckMsix(desktop,args[1]);
                 if(args.Length>0 && args[0]=="history")HistoryTests(desktop);

@@ -241,8 +241,17 @@ dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
 #wl-source-dialog .wl-source-row{margin-block:14px}
 #wl-source-dialog .wl-text{font-size:12px;padding-block:5px}
 #wl-history-info{max-height:26vh;overflow-y:auto}
+#wl-project-row{margin:15px 0 8px}
+#wl-project-row small{display:block;font-size:12px;line-height:1.45;color:var(--muted);margin-top:3px}
+#wl-history-dialog #wl-project-toggle{padding:3px;flex-shrink:0}
+#wl-history-dialog .wl-source-link{padding:5px 0}
+#wl-history-dialog[open]{max-height:calc(100% - 16px)}
 #wl-source-dialog p{font-size:13px;margin-block:10px}
 @media(max-height:520px){
+ #wl-project-row{margin:8px 0 5px}
+ #wl-project-row small{font-size:11px;margin-top:1px}
+ #wl-history-dialog .wl-source-link{margin:4px 0}
+ #wl-history-info{max-height:19vh}
  #wl-source-dialog{padding:14px 16px}
  #wl-source-dialog p{font-size:12px;line-height:1.45}
  #wl-source-dialog .wl-source-row,.wl-source-link{margin-block:6px}

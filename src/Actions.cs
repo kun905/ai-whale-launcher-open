@@ -143,7 +143,7 @@ namespace AIWhale {
                     historyResult=await Task.Run(()=>HistorySync.Run(prefs,desktop.CLI,updates.Report,stop.Token,manual&&!browse,guard));
                     stop.Token.ThrowIfCancellationRequested();
                     if(historyResult.warnings!=0)return historyResult.summary+"。请在「本机工具」查看详情。";
-                    return manual || historyResult.added+historyResult.updated>0?historyResult.summary+"。":"";
+                    return manual || historyResult.added+historyResult.updated+historyResult.projectsAdded+historyResult.grouped>0?historyResult.summary+"。":"";
                 }catch(OperationCanceledException){throw;}
                 catch(Exception){
                     historyResult=new HistoryResult{pending=1};
@@ -310,6 +310,12 @@ namespace AIWhale {
                         prefs.SetHistorySync(r.value=="on");
                         historyFound=null;historyResult=null;
                         Tip(prefs.historySync?"下次启动前会同步本机账号的对话。":"已关闭自动同步，已同步的对话会保留。");
+                        break;
+                    case "project-sync":
+                        if(!prefs.historySync || (r.value!="on" && r.value!="off"))return;
+                        prefs.SetProjectSync(r.value=="on");
+                        historyFound=null;historyResult=null;
+                        Tip(prefs.syncProjects?"下次同步会恢复项目和对话归属。":"已关闭项目同步，已有项目会保留。");
                         break;
                     case "history-source":
                         try{await InspectHistory(r.value);}

@@ -162,6 +162,9 @@ bind('history-folders',()=>{
 })
 bind('import-close',()=>{$('source-dialog').close();openHistory()})
 bind('import-toggle',()=>readSource(state.historyOriginals===false?'on':'off'))
+bind('project-toggle',()=>{
+  if(!state.busy&&historyEnabled())post('project-sync',state.syncProjects===false?'on':'off')
+})
 bind('import-choose',()=>readSource('choose'))
 bind('import-check',()=>readSource('check'))
 bind('import-reset',()=>readSource('reset'))
@@ -392,7 +395,8 @@ function drawMarkets(list){
 function drawHistory(s,scope){
   const on=historyEnabled(), result=s.history, warning=!!(on&&result?.warnings)
   const canSync=canReadHistory(s)
-  const status=on?(result?.summary||(s.historyOriginals===false?'启动前同步官方和中转账号的历史':'含原 Codex 历史 · 管理来源')):'已关闭 · 保留各账号现有记录'
+  const projects=s.syncProjects!==false
+  const status=on?(result?.summary||(projects?'同步对话和项目文件夹 · 管理来源':s.historyOriginals===false?'启动前同步官方和中转账号的历史':'含原 Codex 历史 · 管理来源')):'已关闭 · 保留各账号现有记录'
   $('history-toggle').setAttribute('aria-checked',String(on))
   $('history-toggle').disabled=!!s.busy
   $('history-toggle').title=on?'关闭本机对话同步':'开启本机对话同步'
@@ -402,7 +406,10 @@ function drawHistory(s,scope){
   $('history-quick').title=on?'只在本机合并。继续对话时会使用当前服务商。':'在本机工具中管理对话同步'
   label('official-help',on?'各账号独立登录，共用本机对话':'每个账号的登录信息独立保存')
   const originals=s.historyOriginals!==false
-  label('sync-mode',on?'启动前同步到「'+scope+'」。'+(originals?'包含原 Codex 和启动器各账号的对话。':'仅同步启动器账号之间的对话。'):'已关闭。下次开启后，将在启动前自动同步本机对话。')
+  label('sync-mode',on?'启动前同步到「'+scope+'」。'+(originals?'包括原 Codex 和本机各账号。':'仅含启动器内的账号。'):'已关闭。下次开启后，将在启动前自动同步本机对话。')
+  hide('project-row',!on)
+  $('project-toggle').disabled=!!s.busy||!on
+  $('project-toggle').setAttribute('aria-checked',String(projects))
   const found=s.historyFound
   hide('history-folders',!on)
   $('history-folders').disabled=!!s.busy
@@ -412,20 +419,27 @@ function drawHistory(s,scope){
   hide('import-reset',!s.customSource)
   for(const id of ['import-choose','import-reset','import-check'])$(id).disabled=!!s.busy||!originals
   $('import-now').disabled=!!s.busy || !canSync || !originals
-  const countText=found?.found?'已找到 '+found.found+' 条对话，来自 '+found.roots+' 个目录。':'没有找到记录。可选择原 .codex 或 sessions 文件夹。'
+  const countText=found?.found||found?.projects?'已找到 '+(found.found||0)+' 条对话'+(projects&&found.projects!=null?'、'+found.projects+' 个项目':'')+'，来自 '+found.roots+' 个目录。':'没有找到记录。可选择原 .codex 或 sessions 文件夹。'
   label('import-summary',historyProblem||(!originals?'已关闭原目录导入。现有副本会保留。':s.busy?'正在检查本机对话文件…':countText+
     (s.customSource?'\n已包含手选目录。':'')+(found?.skipped?'\n部分目录不可读取，请检查权限。':'')+
+    (found?.projectIssues?'\n部分项目记录暂不可读，请完全退出 Codex 后重试。':'')+
     (!canSync?'\n请先登录要同步到的账号。':'')))
   const lines=[]
   if(on&&result){
-    if(result.scanned===0)lines.push('没有找到对话，请在下方检查历史来源。')
+    if(projects&&result.projects>0)lines.push('已同步 '+result.projects+' 个项目'+(result.grouped?' · 新归类 '+result.grouped+' 条对话':''))
+    if(projects&&result.missingProjects)lines.push(result.missingProjects+' 个项目路径不可用，请检查本地文件夹。')
+    if(projects&&result.projectIssues)lines.push('部分项目未同步，请退出 Codex 后重试或检查版本。')
+    if(projects&&result.projectsRemoved)lines.push('本账号已移除 '+result.projectsRemoved+' 个项目，未重新添加。')
+    if(result.scanned===0&&!result.projects)lines.push('没有找到对话，请在下方检查历史来源。')
+    else if(result.scanned===0)lines.push('没有找到对话，已保留空项目。')
     else lines.push((result.available!=null?'已有 '+result.available+' 条 · ':'')+'新增 '+result.added+' 条 · 更新 '+result.updated+' 条')
+    if(projects&&result.sourceProjects===0&&result.available&&!result.projectIssues)lines.push('未找到项目列表，请在「管理来源」选择原 .codex 目录。')
     if(result.conflicts)lines.push(result.conflicts+' 条存在不同分支，已保留各自版本。')
     if(result.skipped)lines.push(result.skipped+' 项暂不支持或正在使用，已跳过。')
     if(result.pending)lines.push(result.pending+' 项尚未确认，请退出 Codex 后重试。')
     if(result.filtered)lines.push(result.filtered+' 条可能受账号筛选影响，可在「本机对话」查找。')
     if(result.removed)lines.push(result.removed+' 条曾在本机移除，未自动恢复。')
-  }else lines.push('支持多账号、归档和对话标题。登录凭证、密钥和分组仍各自独立。')
+  }else lines.push('对话标题和归档状态会保留。账号、密钥和计费仍各自独立。')
   if(on&&!canSync)lines.push('如需立即同步，请先登录所选账号。')
   label('history-info',lines.join('\n'))
   $('history-info').dataset.alert=String(warning)

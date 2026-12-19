@@ -61,11 +61,12 @@ $main=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/r:$fw/netstandar
 $main+=@('/r:System.IO.Compression.dll','/r:System.Xml.Linq.dll','src\Official.cs','src\Catalog.cs','src\Packages.cs')
 $main+=@('src\Setup.cs','src\SignIn.cs','src\CodexAppServer.cs','src\Language.cs','src\CuratedMarket.cs')
 $main+=@('/r:build\app\Newtonsoft.Json.dll','src\History.cs','src\HistoryFile.cs','src\HistoryZstd.cs','src\HistorySources.cs')
+$main+=@('src\ProjectReader.cs','src\ProjectSource.cs','src\ProjectSidebar.cs','src\ProjectSync.cs')
 $main+=@('src\Discovery.cs','src\Deployment.cs')
 & $csc /target:winexe /out:build\app\AIWhaleLauncher.exe @common @main
 if($LASTEXITCODE){throw 'Launcher build failed'}
 if(Test-Path tests\Suite.cs){
-    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs
+    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs
     if($LASTEXITCODE){throw 'Test build failed'}
     & "$bin/Suite.exe"
     if($LASTEXITCODE){throw 'Test failed'}

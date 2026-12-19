@@ -32,6 +32,8 @@ namespace AIWhale {
             public string modelProvider {get;set;}
             public string path {get;set;}
             public string preview {get;set;}
+            public string projectId {get;set;}
+            public string cwd {get;set;}
             public long updatedAt {get;set;}
         }
         sealed class DialogRead { public Conversation thread {get;set;} }
@@ -54,7 +56,7 @@ namespace AIWhale {
         readonly CancellationToken cancellation;
         readonly string home;
         int sequence;
-        internal CodexAppServer(string cli,string home,CancellationToken cancellation) {
+        internal CodexAppServer(string cli,string home,CancellationToken cancellation,bool projects=false) {
             this.cancellation=cancellation;
             this.home=Path.GetFullPath(home).TrimEnd('\\');
             cancellation.ThrowIfCancellationRequested();
@@ -67,7 +69,8 @@ namespace AIWhale {
             if(process==null)throw Unavailable();
             try {
                 process.BeginErrorReadLine();
-                var init=Call<Initialized>("initialize",new {clientInfo=new {name="ai_whale_launcher",title="AI Whale",version=Build.Version}});
+                var init=Call<Initialized>("initialize",new {clientInfo=new {name="ai_whale_launcher",title="AI Whale",version=Build.Version},
+                    capabilities=new {experimentalApi=projects}});
                 if(String.IsNullOrEmpty(init.codexHome) || !SamePath(init.codexHome,this.home))
                     throw new Notice("Codex 使用的目录和当前账号不一致，已停止操作。");
                 Write(new {method="initialized",@params=new {}});
@@ -116,12 +119,15 @@ namespace AIWhale {
         }
         // Use the official local store to refresh the active profile's index.
         // Do not resume a live thread, invoke tools, or start a turn.
+        internal static bool MatchesFile(Conversation thread,string expected){
+            return !String.IsNullOrEmpty(thread.path) &&
+                (SamePath(thread.path,expected) || (expected.EndsWith(".jsonl.zst",StringComparison.Ordinal) &&
+                 SamePath(thread.path+".zst",expected) && !File.Exists(thread.path)));
+        }
         internal Conversation IndexHistory(string id,string expected,string provider){
             var thread=Call<DialogRead>("thread/read",new {threadId=id,includeTurns=false}).thread;
             // The CLI exposes the logical .jsonl name of compressed rollouts.
-            if(thread==null || thread.id!=id || String.IsNullOrEmpty(thread.path) || thread.modelProvider!=provider ||
-               !(SamePath(thread.path,expected) || (expected.EndsWith(".jsonl.zst",StringComparison.Ordinal) &&
-                 SamePath(thread.path+".zst",expected) && !File.Exists(thread.path))))
+            if(thread==null || thread.id!=id || thread.modelProvider!=provider || !MatchesFile(thread,expected))
                 throw new Notice("Codex 返回的会话目录或当前通道与预期不符，已保留原记录。");
             return thread;
         }

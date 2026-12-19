@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.3-beta.3 and on the matching release page.
+Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.3-beta.4 and on the matching release page.
 
 ## CodexPlusPlus
 
@@ -23,6 +23,8 @@ Modified for AI Whale on 2026-12-19.
 | crates/codex-plus-core/src/plugin_marketplace.rs | src/CuratedMarket.cs ports local marketplace validation, archive staging, safe path checks and directory replacement. Uses a pinned public snapshot with hash checks and both catalogs. |
 | crates/codex-plus-core/src/app_paths.rs | src/Discovery.cs and src/Desktop.cs adapt Windows desktop and package discovery, directory selection and launch paths. |
 | crates/codex-plus-data/src/provider_sync.rs | src/History.cs, src/HistorySources.cs and src/HistoryFile.cs adapt the rollout scanner, provider metadata rewrite, progress and backup logic to separate local launcher profiles. This port compares complete records before extending a copy, retains creator fields, and uses Codex app-server for native indexing and archive operations. |
+
+The 2026-12-19 project integration additionally uses [CodexPlusPlus at eea63e0](https://github.com/BigPizzaV3/CodexPlusPlus/blob/eea63e0369d20677ef600727d78433bc6a170e4f/crates/codex-plus-core/src/codex_app_state.rs) under the same AGPL-3.0-only terms. ProjectSource.cs and ProjectSidebar.cs adapt the desktop path normalization, deduplication, partial state checks, selection of project keys and current-first merge in codex_app_state.rs. ProjectReader.cs and ProjectSync.cs handle Windows SQLite, native project operations and the separate profile ID mapping for AI Whale. The launcher does not transplant account containers, approvals or queued work.
 
 ## Other components
 

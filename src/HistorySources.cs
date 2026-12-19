@@ -55,9 +55,10 @@ namespace AIWhale {
                         var path=Path.Combine(root,dir);
                         if(Directory.Exists(path)){CheckDirectory(root,path);return root;}
                     }
+                    if(ProjectSource.Present(root))return root;
                 }
             }catch(Exception){}
-            throw new Notice("请选择本机的 .codex 目录或包含 sessions 的历史目录。请勿选择 Codex 安装目录。");
+            throw new Notice("请选择原来的 .codex 或含有对话、项目记录的目录。请勿选择 Codex 安装目录。");
         }
         internal static Dictionary<string,string> Roots(Preferences prefs){
             var result=new Dictionary<string,string>();
@@ -75,16 +76,24 @@ namespace AIWhale {
             public int roots {get;set;}
             public int found {get;set;}
             public int skipped {get;set;}
+            public int projects {get;set;}
+            public int projectIssues {get;set;}
         }
         internal static Summary Inspect(Preferences prefs,CancellationToken token){
             var summary=new Summary();
             var unique=new HashSet<string>();
+            var projects=new HashSet<string>();
             foreach(var item in Roots(prefs)){
                 try{
                     var root=item.Value;
                     CheckDirectory(root,root);
                     if(!Directory.Exists(root))continue;
                     summary.roots++;
+                    if(prefs.syncProjects && ProjectSource.Present(root)){
+                        var source=ProjectSource.Read(root,root,token);
+                        foreach(var project in source.Projects)projects.Add(project.Key);
+                        summary.projectIssues+=source.Issues;
+                    }
                     foreach(var file in HistorySync.Discover(root,root,token)){
                         var parsed=HistorySync.FilePattern.Match(Path.GetFileName(file));
                         if(parsed.Success)unique.Add(parsed.Groups["id"].Value);
@@ -93,6 +102,7 @@ namespace AIWhale {
                 catch(Exception){summary.skipped++;}
             }
             summary.found=unique.Count;
+            summary.projects=projects.Count;
             return summary;
         }
     }
