@@ -9,7 +9,7 @@ using System.Reflection;
 namespace AIWhale {
     internal static class Build {
         internal const string Version="0.1.4";
-        internal const string Numeric="0.1.4.0";
+        internal const string Numeric="0.1.4.2";
         internal const string Source="https://github.com/kun905/ai-whale-launcher-open/tree/v"+Version;
     }
 }
