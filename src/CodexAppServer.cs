@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 AI Whale contributors.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace AIWhale {
+    // Short-lived stdio only. Never bind a listener, expose an arbitrary RPC
+    // bridge, forward notifications, or put server output in logs/UI.
+    internal sealed class CodexAppServer : IDisposable {
+        sealed class Error { public int code {get;set;} }
+        sealed class Box<T> where T:class {
+            public int? id {get;set;}
+            public Error error {get;set;}
+            public T result {get;set;}
+        }
+        sealed class Initialized { public string codexHome {get;set;} }
+        sealed class Identity {
+            public string type {get;set;}
+            public string email {get;set;}
+            public string planType {get;set;}
+            public string workspaceName {get;set;}
+        }
+        sealed class AccountRead { public Identity account {get;set;} }
+        sealed class LayerName { public string type {get;set;} }
+        sealed class Layer {
+            public LayerName name {get;set;}
+            public string version {get;set;}
+        }
+        sealed class Layers { public Layer[] layers {get;set;} }
+        sealed class ConfigWrite {
+            public string status {get;set;}
+            public string filePath {get;set;}
+        }
+        readonly Process process;
+        readonly CancellationToken cancellation;
+        readonly string home;
+        int sequence;
+        internal CodexAppServer(string cli,string home,CancellationToken cancellation) {
+            this.cancellation=cancellation;
+            this.home=Path.GetFullPath(home).TrimEnd('\\');
+            cancellation.ThrowIfCancellationRequested();
+            var info=StoreApp.Isolated(cli,"app-server --listen stdio://",this.home);
+            info.CreateNoWindow=true;
+            info.RedirectStandardInput=info.RedirectStandardOutput=info.RedirectStandardError=true;
+            info.StandardOutputEncoding=info.StandardErrorEncoding=Encoding.UTF8;
+            info.EnvironmentVariables["GIT_TERMINAL_PROMPT"]="0";
+            process=Process.Start(info);
+            if(process==null)throw Unavailable();
+            try {
+                process.BeginErrorReadLine();
+                var init=Call<Initialized>("initialize",new {clientInfo=new {name="ai_whale_launcher",title="AI Whale",version=Build.Version}});
+                if(String.IsNullOrEmpty(init.codexHome) || !SamePath(init.codexHome,this.home))
+                    throw new Notice("Codex 使用的目录和当前账号不一致，已停止操作。");
+                Write(new {method="initialized",@params=new {}});
+            }catch{Dispose();throw;}
+        }
+        static bool SamePath(string a,string b){
+            return String.Equals(Path.GetFullPath(a).TrimEnd('\\'),Path.GetFullPath(b).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
+        }
+        static Notice Unavailable(){
+            return new Notice("当前版本的 Codex 无法完成此操作，请更新桌面端，再试一次。");
+        }
+        void Write(object message){
+            var bytes=IO.Utf8.GetBytes(IO.Serialize(message)+"\n");
+            var pipe=process.StandardInput.BaseStream;
+            pipe.Write(bytes,0,bytes.Length);pipe.Flush();
+        }
+        T Call<T>(string method,object args) where T:class{
+            cancellation.ThrowIfCancellationRequested();
+            var id=++sequence;
+            Write(new {id,method,@params=args});
+            var elapsed=Stopwatch.StartNew();
+            for(int n=0;n<128;n++){
+                var line=process.StandardOutput.ReadLineAsync();
+                while(!line.Wait(100,cancellation)){
+                    if(elapsed.ElapsedMilliseconds>9500)throw Unavailable();
+                }
+                if(line.Result==null || line.Result.Length>1024*1024)throw Unavailable();
+                var msg=IO.Parse<Box<T>>(line.Result);
+                if(msg==null || msg.id!=id)continue;
+                if(msg.error!=null || msg.result==null)throw Unavailable();
+                return msg.result;
+            }
+            throw Unavailable();
+        }
+        internal OfficialSummary ReadAccount(){
+            var data=Call<AccountRead>("account/read",new {refreshToken=false}).account;
+            if(data==null || data.type!="chatgpt")return null;
+            return OfficialSummary.From(data.email,data.planType,data.workspaceName);
+        }
+        internal string UserVersion(){
+            var result=Call<Layers>("config/read",new {includeLayers=true});
+            foreach(var layer in result.layers??new Layer[0]){
+                if(layer!=null && layer.name!=null && layer.name.type=="user" && !String.IsNullOrEmpty(layer.version))
+                    return layer.version;
+            }
+            throw Unavailable();
+        }
+        internal void SetLocale(string value,string version){
+            var result=Call<ConfigWrite>("config/value/write",new {
+                keyPath="desktop.localeOverride",value,mergeStrategy="replace",expectedVersion=version
+            });
+            if(result.status!="ok" || String.IsNullOrEmpty(result.filePath) || !SamePath(result.filePath,Path.Combine(home,"config.toml")))
+                throw new Notice("Codex 没有确认语言设置，请检查当前账号的语言。");
+        }
+        public void Dispose(){
+            try{process.StandardInput.Close();}catch{}
+            try{
+                if(!process.WaitForExit(1300)){process.Kill();process.WaitForExit(1000);}
+            }catch{}
+            process.Dispose();
+        }
+    }
+}

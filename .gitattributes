@@ -1,0 +1,12 @@
+* text=auto
+*.cs text eol=lf
+*.js text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.ps1 text eol=lf
+*.nsi text eol=lf
+*.xml text eol=lf
+*.jpg binary
+*.ico binary
+# Preserve third-party notice files exactly, including original line endings.
+licenses/*.txt -text -whitespace

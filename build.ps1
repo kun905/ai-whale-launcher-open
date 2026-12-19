@@ -1,0 +1,89 @@
+[CmdletBinding()]
+param([string]$Cache="$env:LOCALAPPDATA/AIWhaleBuild",[switch]$Sign,[switch]$TestOnly)
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+Set-Location $PSScriptRoot
+$Cache=[IO.Path]::GetFullPath($Cache,$PSScriptRoot)
+$fw="$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319"
+$csc="$fw/csc.exe"
+$utf8=[Text.UTF8Encoding]::new($false)
+$buildInfo=[IO.File]::ReadAllText("$PSScriptRoot/src\Build.cs")
+$version=[regex]::Match($buildInfo,'Version="(\d+\.\d+\.\d+(?:-beta\.\d+)?)"').Groups[1].Value
+$numeric=[regex]::Match($buildInfo,'Numeric="(\d+\.\d+\.\d+\.\d+)"').Groups[1].Value
+if(!$numeric){throw 'Missing numeric file version'}
+if(!$version){throw 'version missing'}
+foreach($dir in @('build','build/app','dist',$Cache)){[IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($dir,$PSScriptRoot))|Out-Null}
+function Get-PinnedPackage([string]$Name,[string]$Archive,[string[]]$Urls,[string]$Hash){
+    $file=Join-Path $Cache $Archive
+    if(!(Test-Path -LiteralPath $file) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $Hash){
+        $partial=$file+'.'+[Guid]::NewGuid().ToString('N')+'.part'
+        $ok=$false
+        try {
+            foreach($url in $Urls){
+                try {
+                    Invoke-WebRequest -Uri $url -UserAgent "AIWhaleLauncher-Build/$version" -Headers @{Accept='application/zip'} -OutFile $partial -TimeoutSec 75
+                    if((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $Hash){continue}
+                    [IO.File]::Move($partial,$file,$true)
+                    $ok=$true
+                    break
+                } catch {Write-Warning "Cannot download and verify $Name from $url"}
+            }
+        } finally {if(Test-Path -LiteralPath $partial){Remove-Item -LiteralPath $partial}}
+        if(!$ok){throw "Could not obtain $Archive with SHA256 $Hash. Supply the verified file in $Cache."}
+    }
+    $destination=Join-Path $Cache $Name
+    if(!(Test-Path -LiteralPath $destination)){
+        if($Name -eq 'nsis-3.11'){$destination=$Cache}
+        [IO.Compression.ZipFile]::ExtractToDirectory($file,$destination)
+    }
+}
+Get-PinnedPackage webview webview.zip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg' CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B
+Get-PinnedPackage tomlyn tomlyn.nupkg 'https://api.nuget.org/v3-flatcontainer/tomlyn/0.19.0/tomlyn.0.19.0.nupkg' 4CFC3A2B5273375154C864A900D1EEE650D6DA614DD6C8346A930D28C3815FEF
+$lib="$Cache/webview/lib/net462"
+$bin="$PSScriptRoot/build/app"
+foreach($dll in @("$lib/Microsoft.Web.WebView2.Core.dll","$lib/Microsoft.Web.WebView2.WinForms.dll","$Cache/webview/runtimes/win-x64/native/WebView2Loader.dll","$Cache/tomlyn/lib/netstandard2.0/Tomlyn.dll")){
+    Copy-Item -LiteralPath $dll -Destination "$bin/" -Force
+}
+if(!(Test-Path "$bin/licenses")){New-Item -Path "$bin/licenses" -ItemType Directory|Out-Null}
+Copy-Item -LiteralPath 'licenses/WebView2.txt','licenses/Tomlyn.txt','licenses/Codex-App-Manager.txt','licenses/NSIS.txt' -Destination "$bin/licenses/" -Force
+Copy-Item -LiteralPath 'LICENSE','NOTICE.md','packaging/使用说明.txt' -Destination "$bin/" -Force
+$js=(@('codex-plus.js','app.js') | ForEach-Object { [IO.File]::ReadAllText("$PSScriptRoot/ui/$_").Replace([string][char]13,'') }) -join ([string][char]10+";"+[string][char]10)
+$hash=[Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($js)))
+$html=[IO.File]::ReadAllText("$PSScriptRoot/ui/index.html").Replace('__CSS__',[IO.File]::ReadAllText("$PSScriptRoot/ui/style.css")).Replace('__LOGO__',[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PSScriptRoot/resources/whale.jpg"))).Replace('__JS__',$js).Replace('__SCRIPT_HASH__',$hash).Replace('__VERSION__',$version)
+[IO.File]::WriteAllText("$PSScriptRoot/build/index.html",$html,$utf8)
+$common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/r:System.Security.dll','/r:System.Web.Extensions.dll','/win32manifest:resources\app.manifest','src\Build.cs','src\Common.cs')
+& $csc /target:exe /out:build\WhaleAuth.exe @common src\Helper.cs
+if($LASTEXITCODE){throw 'Credential helper build failed'}
+$main=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/r:$fw/netstandard.dll",'/r:build\app\Tomlyn.dll','/r:build\app\Microsoft.Web.WebView2.WinForms.dll','/r:build\app\Microsoft.Web.WebView2.Core.dll','/resource:build\index.html,ui','/resource:build\WhaleAuth.exe,auth','/resource:resources\update-public.xml,publicKey','/win32icon:resources\whale.ico','src\Settings.cs','src\Updates.cs','src\Desktop.cs','src\MainForm.cs','src\Actions.cs','src\Program.cs')
+$main+=@('/r:System.IO.Compression.dll','/r:System.Xml.Linq.dll','src\Official.cs','src\Catalog.cs','src\Packages.cs')
+$main+=@('src\Setup.cs','src\SignIn.cs','src\CodexAppServer.cs','src\Language.cs','src\CuratedMarket.cs')
+& $csc /target:winexe /out:build\app\AIWhaleLauncher.exe @common @main
+if($LASTEXITCODE){throw 'Launcher build failed'}
+if(Test-Path tests\Suite.cs){
+    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main tests\Suite.cs
+    if($LASTEXITCODE){throw 'Test build failed'}
+    & "$bin/Suite.exe"
+    if($LASTEXITCODE){throw 'Test failed'}
+}
+if($TestOnly){return}
+$mirrors=@('master.dl.sourceforge.net','netix.dl.sourceforge.net','downloads.sourceforge.net')
+$urls=@($mirrors | ForEach-Object {"https://$_/project/nsis/NSIS%203/3.11/nsis-3.11.zip"})
+Get-PinnedPackage nsis-3.11 nsis.zip $urls C7D27F780DDB6CFFB4730138CD1591E841F4B7EDB155856901CDF5F214394FA1
+$defines=@("/DVERSION=$version","/DNUMERIC=$numeric")
+if($version.Contains('-beta.')){$defines+='/DWH_BETA'}
+& "$Cache/nsis-3.11/makensis.exe" /V2 /INPUTCHARSET UTF8 @defines packaging/installer.nsi
+if($LASTEXITCODE){throw 'Installer build failed'}
+$prefix="AI-Whale-Launcher-$version-windows-x64"
+$setup="$prefix-setup.exe"
+$portable="$prefix-portable.zip"
+[IO.File]::WriteAllText("$bin/portable.txt","AI Whale Launcher $version - Windows x64",$utf8)
+$files='AIWhaleLauncher.exe','WebView2Loader.dll','Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','Tomlyn.dll','使用说明.txt','portable.txt','licenses','LICENSE','NOTICE.md'
+$exact=@($files|ForEach-Object{Join-Path $bin $_})
+Compress-Archive -LiteralPath $exact -DestinationPath "dist/$portable" -Force
+$h1=(Get-FileHash "dist/$setup").Hash.ToLower()
+$h2=(Get-FileHash "dist/$portable").Hash.ToLower()
+$manifest=[ordered]@{tag="v$version";setup=$h1;portable=$h2}|ConvertTo-Json -Compress
+[IO.File]::WriteAllText("$PSScriptRoot/dist/manifest.json",$manifest,$utf8)
+@("$h1  $setup","$h2  $portable") | Set-Content -Encoding ascii -LiteralPath "dist/SHA256SUMS.txt"
+if($Sign){& "$PSScriptRoot/tools/Sign.ps1" -Manifest "$PSScriptRoot/dist/manifest.json"}
+Get-ChildItem dist | Select-Object Name,Length

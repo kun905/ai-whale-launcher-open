@@ -1,0 +1,30 @@
+# License and acknowledgements
+
+AI Whale Launcher, Copyright © 2026 AI Whale contributors.
+SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warranty. See LICENSE for the complete terms.
+
+This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
+
+Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.3-beta.1 and on the matching release page.
+
+## CodexPlusPlus
+
+Portions copyright © 2026 BigPizzaV3 and CodexPlusPlus contributors. Licensed under AGPL-3.0-only. The original license is included as LICENSE.
+Upstream https://github.com/BigPizzaV3/CodexPlusPlus/tree/52538d963f30740ac0fb37fa6a0eccdf5168d210
+
+Modified for AI Whale on 2026-12-19.
+
+| Upstream file | Integration |
+| --- | --- |
+| apps/codex-plus-manager/src/native-auth-model.ts | ui/codex-plus.js includes nativeAuthSelection, savedAuthLabel and loginIdentityArgs with types removed and official account selection only. |
+| apps/codex-plus-manager/src/NativeAuthControls.tsx and GatewayProviders.tsx | src/Actions.cs adapts the request generation, pending selection, cancellation and completion guards to the official Codex CLI. |
+| apps/codex-plus-manager/src/gateway-model.ts | src/Official.cs ports maskToken and maskEmail. Only a masked address, plan and display workspace are retained. |
+| assets/inject/renderer-inject/00-prelude.js | src/Language.cs ports the managed locale and rollback logic in syncOfficialLocaleSetting. The desktop configuration is written using Codex app-server. |
+| crates/codex-plus-core/src/plugin_marketplace.rs | src/CuratedMarket.cs ports local marketplace validation, archive staging, safe path checks and directory replacement. Uses a pinned public snapshot with hash checks and both catalogs. |
+
+## Other components
+
+- Codex App Manager, Wangnov, commit 1d3da7d42f2191d4d4a0b40689f9f99fd386ee76. Parts of the Windows install logic were ported to C#. See licenses/Codex-App-Manager.txt.
+- Tomlyn 0.19.0 and Microsoft.Web.WebView2 1.0.4402.50. See licenses/Tomlyn.txt and licenses/WebView2.txt. The Microsoft Edge WebView2 runtime is a separate system dependency.
+- NSIS 3.11 builds the optional installer. See licenses/NSIS.txt for the applicable license terms.
+- The optional marketplace repair action retrieves the official openai/plugins repository only after confirmation. Its contents remain subject to their respective authors' terms.
