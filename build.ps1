@@ -64,10 +64,18 @@ $main+=@('/r:build\app\Newtonsoft.Json.dll','src\History.cs','src\HistoryFile.cs
 $main+=@('src\ProjectReader.cs','src\ProjectSource.cs','src\ProjectSidebar.cs','src\ProjectSync.cs')
 $main+=@('src\Timeline.cs','src\TimelineStore.cs')
 $main+=@('src\Discovery.cs','src\Deployment.cs')
+$main+=@('src\NativeHistory.cs','src\SharedAuth.cs','src\SharedConfig.cs')
+$nativeRoot=Join-Path $PSScriptRoot 'native'
+$nativeExe=Join-Path $nativeRoot 'target/release/WhaleHistory.exe'
+& cargo build --manifest-path "$nativeRoot/Cargo.toml" --release --locked --target-dir "$nativeRoot/target"
+if($LASTEXITCODE){throw 'Codex++ history build failed'}
+Copy-Item -LiteralPath "$nativeRoot/THIRD_PARTY_NOTICES.txt" -Destination "$bin/licenses/CodexPlusNative.txt" -Force
+if(!(Test-Path -LiteralPath $nativeExe)){throw 'Missing native/target/release/WhaleHistory.exe. Run cargo build --release in native first.'}
+$main+=@("/resource:$nativeExe,history")
 & $csc /target:winexe /out:build\app\AIWhaleLauncher.exe @common @main
 if($LASTEXITCODE){throw 'Launcher build failed'}
 if(Test-Path tests\Suite.cs){
-    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs tests\TimelineTests.cs
+    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs tests\TimelineTests.cs tests\LegacyImportTests.cs tests\SharedHistoryTests.cs tests\SharedAuthTests.cs
     if($LASTEXITCODE){throw 'Test build failed'}
     & "$bin/Suite.exe"
     if($LASTEXITCODE){throw 'Test failed'}

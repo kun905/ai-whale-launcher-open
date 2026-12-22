@@ -116,7 +116,7 @@ FunctionEnd
 Function un.onInit
   !insertmacro CheckLauncher
   IfSilent accepted
-  MessageBox MB_OKCANCEL|MB_ICONINFORMATION "卸载将保留本机账号目录、登录状态及独立安装的 Codex。若要转交电脑，请先撤销设备授权并注销官方账号。是否继续？" IDOK accepted
+  MessageBox MB_OKCANCEL|MB_ICONINFORMATION "卸载会保留 Codex、登录状态和当前通道。如果已切到 AI Whale，直接打开 Codex 仍会按中转计费。要恢复官方通道，请先取消，在启动器的「对话与项目」中还原设置。转交电脑前请先撤销设备授权并退出官方账号。是否继续卸载？" IDOK accepted
   Abort
   accepted:
 FunctionEnd
@@ -142,6 +142,7 @@ Section "${NAME}"
   File "..\NOTICE.md"
   SetOutPath "$INSTDIR\licenses"
   File "..\licenses\*.txt"
+  File "..\build\app\licenses\CodexPlusNative.txt"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\AIWhaleLauncher.exe"
@@ -180,6 +181,7 @@ Section "Uninstall"
   Delete "$INSTDIR\licenses\NSIS.txt"
   Delete "$INSTDIR\licenses\Newtonsoft.Json.txt"
   Delete "$INSTDIR\licenses\Zstandard.txt"
+  Delete "$INSTDIR\licenses\CodexPlusNative.txt"
   RMDir "$INSTDIR\licenses"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

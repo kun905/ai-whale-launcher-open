@@ -20,6 +20,16 @@ namespace AIWhale {
             yield return saved;
         }
         internal static bool IsSource(string key){return key.StartsWith("Source.",StringComparison.Ordinal);}
+        internal static bool IsShared(string home){
+            return String.Equals(Path.GetFullPath(home).TrimEnd('\\'),Provider.DefaultHome().TrimEnd('\\'),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        internal static string SharedHome(){
+            string home=Normalize(Provider.DefaultHome());
+            if(home==null || !IsShared(home) || !Directory.Exists(home))throw new Notice("请先确认本机 Codex 目录。");
+            CheckDirectory(home,home);
+            return home;
+        }
         internal static string Key(string root){
             return "Source."+IO.Hash(IO.Utf8.GetBytes(root.ToUpperInvariant())).Substring(0,24);
         }

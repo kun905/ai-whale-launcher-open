@@ -28,7 +28,7 @@ namespace AIWhale {
         CancellationTokenSource historyTask;
         string historyProgress="",historyOwner="";
         HistoryResult historyResult;
-        HistorySources.Summary historyFound;
+
         System.Collections.Generic.List<LocalConversation> historyChoices;
         Account account;
         CancellationTokenSource pairing;
@@ -115,19 +115,19 @@ namespace AIWhale {
         }
         void Tip(string text){Send("tip",text);}
         void Render(){
+            object locale=null;
+            if(Ready)try{locale=Language.Status(SharedConfig.Home(false));}catch{}
             Send("state",new {
                 version=Ready?desktop.Version:null,portable=Updates.IsPortable,latest,updateLabel,checking,probing,probeIssue,
                 msix=installed.Version,unpacked=unpacked.Version,channel=desktop.Channel,deploymentIssue,pendingPackage=Packages.HasPending,
                 localVersion=localDesktop.Version,localName=localDesktop.PathName==null?null:Path.GetFileName(localDesktop.PathName),
-                authTitle,packageProgress,verified=signedHome!=null && prefs.SelectedHome()==signedHome,
+                authTitle,packageProgress,verified=Verified,
                 busy,account=Ready?account:null,code,connected=Ready && hasSession,provider,mode=prefs.mode,dark=prefs.dark,
-                defaultSummary=Ready && prefs.mode=="direct"?prefs.defaultSummary:null,
-                historySync=prefs.historySync,historyProgress,historyFound,canUndoRelay=prefs.mode=="relay" && Provider.CanUndo,
-                historyOriginals=prefs.importOriginals,customSource=!String.IsNullOrEmpty(prefs.historyFolder),
-                syncProjects=prefs.syncProjects,
-                history=Ready && historyOwner==prefs.ActiveHome()?historyResult:null,
-                language=Ready?Language.Status(prefs.ActiveHome()):null,toolProgress,
-                profiles=Ready && prefs.mode=="direct"?prefs.profiles:new System.Collections.Generic.List<Profile>(),selected=Ready?prefs.selected:""
+                defaultSummary=Ready && prefs.mode=="direct"?identities.current:null,
+                shared=SharedConfig.View(nativeReport),historyProgress,history=Ready?historyResult:null,
+                language=locale,toolProgress,
+                profiles=Ready && prefs.mode=="direct"?identities.profiles:new System.Collections.Generic.List<Profile>(),
+                selected=Ready?SelectedId:""
             });
         }
         async Task Check(bool manual) {

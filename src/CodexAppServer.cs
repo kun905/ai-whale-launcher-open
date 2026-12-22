@@ -58,11 +58,14 @@ namespace AIWhale {
         int sequence;
         internal CodexAppServer(string cli,string home,CancellationToken cancellation,bool projects=false)
             :this(cli,home,cancellation,projects,false){}
-        private CodexAppServer(string cli,string home,CancellationToken cancellation,bool projects,bool offlineIndex) {
+        private CodexAppServer(string cli,string home,CancellationToken cancellation,bool projects,bool offlineIndex,bool official=false) {
             this.cancellation=cancellation;
             this.home=Path.GetFullPath(home).TrimEnd('\\');
             cancellation.ThrowIfCancellationRequested();
-            var info=StoreApp.Isolated(cli,"app-server --listen stdio://",this.home);
+            // Query official login state independently of the currently
+            // applied model route. This override exists only in the child.
+            var args="app-server --listen stdio://"+(official?" -c model_provider=openai":"");
+            var info=StoreApp.Isolated(cli,args,this.home);
             if(offlineIndex)RestrictIndexer(info,this.home);
             info.CreateNoWindow=true;
             info.RedirectStandardInput=info.RedirectStandardOutput=info.RedirectStandardError=true;

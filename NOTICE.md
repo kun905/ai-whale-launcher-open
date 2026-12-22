@@ -5,16 +5,30 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-Source for this build, including scripts and installation instructions, is available at https://github.com/kun905/ai-whale-launcher-open/tree/v0.1.4 and on the matching release page.
+The corresponding source archive for this release is `AI-Whale-Launcher-0.2.0-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
 
 ## CodexPlusPlus
 
 Portions copyright © 2026 BigPizzaV3 and CodexPlusPlus contributors. Licensed under AGPL-3.0-only. The original license is included as LICENSE.
-Upstream https://github.com/BigPizzaV3/CodexPlusPlus/tree/52538d963f30740ac0fb37fa6a0eccdf5168d210
 
-Modified for AI Whale on 2026-12-19.
+### CodexPlusPlus 2.9.16
 
-The paginated history repair in src/Timeline.cs and src/TimelineStore.cs uses the verified-source and missing-row checks in [session_index_repair.rs](https://github.com/BigPizzaV3/CodexPlusPlus/blob/eea63e0369d20677ef600727d78433bc6a170e4f/crates/codex-plus-data/src/session_index_repair.rs) as a reference. AI Whale separately rebuilds a disposable local copy with the installed Codex binary, checks parent offsets across providers, and imports missing messages into the selected managed profile. The original profile remains read-only.
+[Upstream revision 65938ce359fd35f09d85bab198020d4157adbc2c](https://github.com/BigPizzaV3/CodexPlusPlus/tree/65938ce359fd35f09d85bab198020d4157adbc2c). Modified by AI Whale contributors on 2026-12-22.
+
+| Upstream files | Modifications in this build |
+| --- | --- |
+| apps/codex-plus-manager/src/AppSidebar.tsx, cx-layout.tsx, styles.css and cursor-ui.css | ui/index.html and ui/style.css adapt the layout, sidebar, controls, cards, tabs, light and dark themes to the Windows WebView2 host. AI Whale supplies the account, billing and installation views. |
+| apps/codex-plus-manager/src/side-indicator.ts | ui/codex-plus.js retains the sidebar position and easing calculations with a DOM adapter for WebView2. |
+| crates/codex-plus-data/src/provider_sync.rs and sync_journal.rs | native/src compiles the Rust provider synchronization, index maintenance, locking, backup and recovery code into WhaleHistory.exe. The launcher embeds this helper. Its interface accepts an explicit local home and only the official and AI Whale provider targets. AI Whale added byte-offset-preserving edits for recognized session headers. |
+| Selected storage, backup, retention, SQLite, settings, path and Windows process helpers from codex-plus-data and codex-plus-core | See native/README.md in the source archive for the file map, scope, changes and build instructions. Rust dependency notices are in native/THIRD_PARTY_NOTICES.txt in source and licenses/CodexPlusNative.txt in the Windows packages. |
+
+AI Whale's .NET Framework host retains the device authorization, billing integration, desktop installation, updates and WebView2 bridge. src/SharedAuth.cs uses the installed Codex app-server's account APIs for browser sign-in and for switching sessions where supported. src/SharedConfig.cs manages the provider block in the shared Codex home and saves the configuration separately from history backups. Native provider changes reuse this home's local conversation and project records.
+
+### Earlier ports retained in this build
+
+[Upstream revision 52538d963f30740ac0fb37fa6a0eccdf5168d210](https://github.com/BigPizzaV3/CodexPlusPlus/tree/52538d963f30740ac0fb37fa6a0eccdf5168d210). Modified for AI Whale on 2026-12-19 and adapted to the shared home on 2026-12-22.
+
+The paginated history repair in src/Timeline.cs and src/TimelineStore.cs uses the verified-source and missing-row checks in [session_index_repair.rs](https://github.com/BigPizzaV3/CodexPlusPlus/blob/eea63e0369d20677ef600727d78433bc6a170e4f/crates/codex-plus-data/src/session_index_repair.rs) as a reference. The optional legacy importer rebuilds a disposable local copy with the installed Codex binary, checks parent offsets and imports eligible records from read-only legacy profiles into the shared home. Existing native conversation IDs take precedence.
 
 | Upstream file | Integration |
 | --- | --- |
@@ -24,9 +38,9 @@ The paginated history repair in src/Timeline.cs and src/TimelineStore.cs uses th
 | assets/inject/renderer-inject/00-prelude.js | src/Language.cs ports the managed locale and rollback logic in syncOfficialLocaleSetting. The desktop configuration is written using Codex app-server. |
 | crates/codex-plus-core/src/plugin_marketplace.rs | src/CuratedMarket.cs ports local marketplace validation, archive staging, safe path checks and directory replacement. Uses a pinned public snapshot with hash checks and both catalogs. |
 | crates/codex-plus-core/src/app_paths.rs | src/Discovery.cs and src/Desktop.cs adapt Windows desktop and package discovery, directory selection and launch paths. |
-| crates/codex-plus-data/src/provider_sync.rs | src/History.cs, src/HistorySources.cs and src/HistoryFile.cs adapt the rollout scanner, provider metadata rewrite, progress and backup logic to separate local launcher profiles. This port compares complete records before extending a copy, retains creator fields, and uses Codex app-server for native indexing and archive operations. |
+| crates/codex-plus-data/src/provider_sync.rs | src/History.cs, src/HistorySources.cs and src/HistoryFile.cs adapt the rollout scanner, provider metadata rewrite, progress and backup logic to separate local launcher profiles. The optional legacy importer uses these components to add missing conversations to the shared home. It leaves existing native conversations intact. |
 
-The 2026-12-19 project integration additionally uses [CodexPlusPlus at eea63e0](https://github.com/BigPizzaV3/CodexPlusPlus/blob/eea63e0369d20677ef600727d78433bc6a170e4f/crates/codex-plus-core/src/codex_app_state.rs) under the same AGPL-3.0-only terms. ProjectSource.cs and ProjectSidebar.cs adapt the desktop path normalization, deduplication, partial state checks, selection of project keys and current-first merge in codex_app_state.rs. ProjectReader.cs and ProjectSync.cs handle Windows SQLite, native project operations and the separate profile ID mapping for AI Whale. The launcher does not transplant account containers, approvals or queued work.
+The 2026-12-19 project integration additionally uses [CodexPlusPlus at eea63e0](https://github.com/BigPizzaV3/CodexPlusPlus/blob/eea63e0369d20677ef600727d78433bc6a170e4f/crates/codex-plus-core/src/codex_app_state.rs) under the same AGPL-3.0-only terms. ProjectSource.cs and ProjectSidebar.cs adapt the desktop path normalization, deduplication, partial state checks, selection of project keys and current-first merge in codex_app_state.rs. ProjectReader.cs and ProjectSync.cs handle Windows SQLite, native project operations and the separate profile ID mapping for AI Whale. The legacy import does not transfer old sidebar settings, account containers, approvals or queued work.
 
 ## Other components
 

@@ -13,7 +13,7 @@ internal static class Packaged {
             Application.SetCompatibleTextRenderingDefault(false);
             var root=Path.Combine(Path.GetTempPath(),"whale-qa-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
-            Environment.SetEnvironmentVariable("CODEX_HOME",Path.Combine(root,"home"));
+            Environment.SetEnvironmentVariable("CODEX_HOME",root+"-native");
             var asm=Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"AIWhaleLauncher.exe"));
             asm.GetType("AIWhale.IO").GetField("Root",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,root);
             bool portable=(bool)asm.GetType("AIWhale.Updates").GetProperty("IsPortable",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null,null);
@@ -35,7 +35,7 @@ internal static class Packaged {
                         if(await js("!!document.querySelector('#wl-list .wl-profile')")=="true"){
                             await js("document.getElementById('wl-theme').click();document.getElementById('wl-open-tools').click()");
                             await Task.Delay(250);
-                            ok=await js("document.getElementById('wl-app').dataset.theme==='dark' && !document.getElementById('wl-tools').hidden && document.getElementById('wl-history-toggle').getAttribute('aria-checked')==='true'")=="true";
+                            ok=await js("document.getElementById('wl-app').dataset.theme==='dark' && !document.getElementById('wl-tools').hidden && document.getElementById('wl-open-history')!==null && !!document.getElementById('wl-shared-restore')")=="true";
                             form.Close();return;
                         }
                     }

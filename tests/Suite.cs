@@ -24,11 +24,17 @@ namespace AIWhale {
         static void Config(){
             string[] texts={"","# hello\n","model = \"gpt-5\"\r\n# 测试\r\n[features]\r\n", "\uFEFF# first\nmodel_provider = \"openai\"  # mine\n[projects.'x']\ntrust_level='trusted'\n","model_provider='openai'"};
             foreach(string text in texts){
+                string shared=Provider.EnableShared(text);
+                Test(Provider.SharedPlain(shared)==text && Provider.EnableShared(shared)==shared,"shared reversible and idempotent "+text.Length);
                 string enabled=Provider.Enable(text);
                 Test(Provider.Restore(enabled)==text,"round trip "+text.Length);
                 Test(Provider.Enable(enabled)==enabled,"idempotent "+text.Length);
                 Test(!enabled.Contains("bearer_token") && !enabled.Contains("awdev_"),"no inline token");
             }
+            string route=Provider.EnableShared("model='abc'\n");
+            Test(Denied(()=>Provider.SharedPlain(route.Replace(Net.Site,"https://example.test"))),"protect modified shared service");
+            Test(Denied(()=>Provider.EnableShared("model_provider='other'")),"protect prior non-default route");
+            Test(Denied(()=>Provider.EnableShared("sqlite_home='elsewhere'")),"protect separate databases");
             string s=Provider.Enable("model='abc'\n");
             Test(Provider.Restore(s.Replace("model='abc'","model='new'"))=="model='new'\n","user edit persists");
             Test(Denied(()=>Provider.Restore(s.Replace("responses","other"))),"stop on owned edit");
@@ -124,6 +130,7 @@ namespace AIWhale {
         static int SimulatedAccount(){
             var home=Environment.GetEnvironmentVariable("CODEX_HOME");
             if(String.IsNullOrEmpty(home) || !home.StartsWith(Path.Combine(Path.GetTempPath(),"whale-qa-"),StringComparison.OrdinalIgnoreCase))return 4;
+            if(File.Exists(Path.Combine(home,"shared-auth.case")))return SimulatedSharedAccount(home);
             string request;
             while((request=Console.ReadLine())!=null){
                 var data=IO.Parse<System.Collections.Generic.Dictionary<string,object>>(request);
@@ -365,6 +372,8 @@ namespace AIWhale {
             throw new Exception("Control did not reach expected state: "+condition);
         }
         static void LocalToolWindow(){
+            var home=FolderIn(SourceFolder(),"native");
+            Environment.SetEnvironmentVariable("CODEX_HOME",home);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             var host=new MainForm();
@@ -382,33 +391,13 @@ namespace AIWhale {
                     await WaitForControl(web,"document.querySelector('#wl-list .wl-profile:enabled')");
                     await web.ExecuteScriptAsync("document.querySelector('#wl-open-tools').click()");
                     await WaitForControl(web,"document.querySelector('#wl-language-apply:enabled')");
-                    string history="document.querySelector('#wl-history-toggle:enabled')";
-                    await WaitForControl(web,history+"?.getAttribute('aria-checked')==='true'");
-                    await web.ExecuteScriptAsync(history+".click()");
-                    await WaitForControl(web,history+"?.getAttribute('aria-checked')==='false'");
-                    Test(!Preferences.Load().historySync,"history switch off persisted by native bridge");
-                    await web.ExecuteScriptAsync(history+".click()");
-                    await WaitForControl(web,history+"?.getAttribute('aria-checked')==='true'");
-                    Test(Preferences.Load().historySync,"history switch on persisted by native bridge");
-                    await web.ExecuteScriptAsync("document.querySelector('#wl-history-details').click()");
-                    string projects="document.querySelector('#wl-project-toggle:enabled')";
-                    await WaitForControl(web,projects+"?.getAttribute('aria-checked')==='true'");
-                    await web.ExecuteScriptAsync(projects+".click()");
-                    await WaitForControl(web,projects+"?.getAttribute('aria-checked')==='false'");
-                    Test(!Preferences.Load().syncProjects && Preferences.Load().historySync,
-                        "project toggle persists independently of the history toggle");
-                    await web.ExecuteScriptAsync(projects+".click()");
-                    await WaitForControl(web,projects+"?.getAttribute('aria-checked')==='true'");
-                    Test(Preferences.Load().syncProjects,"project switch re-enabled through native WebView2 bridge");
-                    await web.ExecuteScriptAsync("document.querySelector('#wl-history-close').click()");
-                    string home=Preferences.Load().ActiveHome();
-                    Test(!Language.Status(home).managed,"unmanaged language before UI command");
-                    await web.ExecuteScriptAsync("document.querySelector('#wl-language-apply').click()");
-                    await WaitForControl(web,"document.querySelector('#wl-language-apply:enabled')?.textContent==='恢复原语言'");
-                    Test(Language.Status(home).chinese,"native Chinese language action");
-                    await web.ExecuteScriptAsync("document.querySelector('#wl-language-apply').click()");
-                    await WaitForControl(web,"document.querySelector('#wl-language-apply:enabled')?.textContent==='设为中文'");
-                    Test(!Language.Status(home).managed && !Language.Status(home).chinese,"native language rollback");
+                    await web.ExecuteScriptAsync("document.querySelector('#wl-open-history').click()");
+                    await WaitForControl(web,"!document.querySelector('#wl-history').hidden");
+                    Test(await web.ExecuteScriptAsync("['history-now','history-import','shared-restore','history-list'].every(x=>!!document.getElementById('wl-'+x))")=="true",
+                         "shared history, import and restore controls are available");
+                    Test(!SharedConfig.Pending(home) && !Language.Status(home).managed,
+                         "viewing history and tools never applies configuration");
+                    await web.ExecuteScriptAsync("document.querySelector('#wl-open-tools').click()");
                     await web.ExecuteScriptAsync("document.querySelector('#wl-scan').click()");
                     await WaitForControl(web,"document.querySelector('#wl-results .wl-check button:enabled')");
                     Test(await web.ExecuteScriptAsync("document.querySelector('#wl-results').textContent.includes('Codex 官方市场')")=="true",
@@ -469,13 +458,16 @@ namespace AIWhale {
                 if(args.Length>0 && args[0]=="first")FirstRunWindow();
                 var desktop=StoreApp.Find();
                 if(args.Length==3 && args[1]=="--desktop" &&
-                   new[]{"original","reopen","history","history-limits","history-pages","history-route","language",
+                   new[]{"shared","accounts","legacy","original","reopen","history","history-limits","history-pages","history-route","language",
                        "projects","project-db","project-fresh","project-existing","timeline","timeline-window"}.Contains(args[0])){
                     desktop=Packages.ResolveSelected(args[2]);
                     if(desktop==null || !desktop.External)throw new Exception("Choose a full portable desktop");
                     desktop.CheckReady();
                     Console.WriteLine("Verified portable desktop "+desktop.Version);
                 }
+                if(args.Length>0 && args[0]=="accounts")SharedAccounts(desktop);
+                if(args.Length>0 && args[0]=="shared")SharedHistory(desktop);
+                if(args.Length>0 && args[0]=="legacy")LegacyImport(desktop);
                 if(args.Length>0 && args[0]=="reopen")Reopen(desktop);
                 if(args.Length>0 && args[0]=="original")OriginalHistory(desktop);
                 if(args.Length>0 && args[0]=="projects")ProjectTests(desktop);

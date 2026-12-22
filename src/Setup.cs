@@ -18,9 +18,8 @@ namespace AIWhale {
         internal static Size WindowFit(Size work,Size frame,float scale,bool minimum){
             int width=Math.Max(1,work.Width-frame.Width-16);
             int height=Math.Max(1,work.Height-frame.Height-16);
-            bool wide=height/scale<625 && width/scale>=760;
-            int w=minimum?352:wide?848:552;
-            int h=minimum?412:wide?564:736;
+            int w=minimum?560:1010;
+            int h=minimum?570:740;
             return new Size(Math.Min(width,(int)Math.Round(w*scale)),Math.Min(height,(int)Math.Round(h*scale)));
         }
         void SizeForDisplay(){

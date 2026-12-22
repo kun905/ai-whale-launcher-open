@@ -28,7 +28,7 @@ namespace AIWhale {
     internal sealed class MissingParent : Exception {}
 
     internal sealed class HistoryFile {
-        internal string Key,Home,PathName,Id,ReadOnlyRoot;
+        internal string Key,Home,PathName,Id,ReadOnlyRoot,SharedRoot;
         internal long Length,Modified;
         internal bool Archived,Compressed;
         internal bool Target;
@@ -66,12 +66,12 @@ namespace AIWhale {
             }catch{stream.Dispose();throw;}
         }
         internal void CheckUnchanged(){
-            ValidatePath(PathName,ReadOnlyRoot);
+            ValidatePath(PathName,ReadOnlyRoot??SharedRoot);
             var info=new FileInfo(PathName);
             if(!info.Exists || info.Length!=Length || info.LastWriteTimeUtc.Ticks!=Modified)throw new IOException();
         }
         internal void Refresh(){
-            ValidatePath(PathName,ReadOnlyRoot);
+            ValidatePath(PathName,ReadOnlyRoot??SharedRoot);
             var info=new FileInfo(PathName);
             Length=info.Length;
             Modified=info.LastWriteTimeUtc.Ticks;
@@ -101,7 +101,7 @@ namespace AIWhale {
         }
         internal IEnumerable<byte[]> Read(string provider,CancellationToken cancel,HistoryShape shape=null){
             CheckUnchanged();
-            using(var file=Open(PathName,false,ReadOnlyRoot))
+            using(var file=Open(PathName,false,ReadOnlyRoot??SharedRoot))
             using(var decoder=Compressed?new HistoryZstd(file):null){
                 bool first=true;
                 foreach(var line in Lines((Stream)decoder??file,cancel)){
@@ -205,7 +205,7 @@ namespace AIWhale {
                     // Some older local rollouts omitted the default provider.
                     // Add it only in our copy, never in the original file.
                     if(original && endPayload>0 && endPayload<=text.Length && text[endPayload-1]=='}' &&
-                        (provider=="openai" || provider==Provider.Id))
+                        (provider=="openai" || provider==Provider.Id || provider==Provider.SharedId))
                         return IO.Utf8.GetBytes(text.Insert(endPayload-1,",\"model_provider\":\""+provider+"\""));
                     if(provider=="openai")return bytes;
                     throw new InvalidDataException();
@@ -220,10 +220,10 @@ namespace AIWhale {
             return bytes;
         }
         static byte[] Rewrite(byte[] input,string text,int end,string before,string after,bool target,bool original){
-            if(before!="openai" && before!=Provider.Id && !(original &&
+            if(before!="openai" && before!=Provider.Id && before!=Provider.SharedId && !(original &&
                 System.Text.RegularExpressions.Regex.IsMatch(before??"",@"\A[a-zA-Z0-9_.-]{1,96}\z")))throw new InvalidDataException();
             if(before==after)return input;
-            if(target || (after!="openai" && after!=Provider.Id))throw new InvalidDataException();
+            if(target || (after!="openai" && after!=Provider.Id && after!=Provider.SharedId))throw new InvalidDataException();
             int start=end-before.Length-2;
             if(start<0 || end>text.Length || text.Substring(start,end-start)!="\""+before+"\"")throw new InvalidDataException();
             return IO.Utf8.GetBytes(text.Substring(0,start+1)+after+text.Substring(end-1));

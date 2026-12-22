@@ -70,23 +70,25 @@ namespace AIWhale {
                 }
             }
         }
-        FileStream Hold(string path,string original){
+        FileStream Hold(string path,string original,bool large=false){
             var file=HistoryFile.Open(path,false,original);
             files.Add(file);
-            if(file.Length>256L*1024*1024)throw new InvalidDataException();
+            if(!large && file.Length>256L*1024*1024)throw new InvalidDataException();
             return file;
         }
-        internal ProjectReader(string root,string original,bool desktop,CancellationToken cancel){
+        internal ProjectReader(string root,string original,bool desktop,CancellationToken cancel)
+            :this(Path.Combine(root,desktop?".codex-global-state.sqlite":"state_5.sqlite"),original,cancel,false){}
+        ProjectReader(string path,string original,CancellationToken cancel,bool identityScan){
             token=cancel;
             try{
-                string path=Path.Combine(root,desktop?".codex-global-state.sqlite":"state_5.sqlite");
-                var main=Hold(path,original);
+                var main=Hold(path,original,identityScan);
                 string journal=path+"-journal";
                 HistoryFile.ValidatePath(journal,original);
                 if(File.Exists(journal) && new FileInfo(journal).Length!=0)throw new IOException();
                 HistoryFile.ValidatePath(path+"-wal",original);
                 var wal=File.Exists(path+"-wal")?Hold(path+"-wal",original):null;
                 bool live=wal!=null && wal.Length>32;
+                if(live && main.Length>2L*1024*1024*1024)throw new InvalidDataException();
                 // Immutable standalone reads avoid even a shared-memory write.
                 string file=live?Snapshot(main,wal):path;
                 var name=new Uri(Path.GetFullPath(file)).AbsoluteUri+"?mode=ro"+(live?"":"&immutable=1");
@@ -97,6 +99,44 @@ namespace AIWhale {
                 Read("PRAGMA query_only=ON",0,0,(r)=>{});
                 Read("PRAGMA temp_store=MEMORY",0,0,(r)=>{});
             }catch{Dispose();throw;}
+        }
+        // An existing (or deliberately deleted) native conversation may no
+        // longer have a conventional rollout filename. Protect identities in
+        // all the known native indexes, including the separate local catalog.
+        internal static void ExistingIdentities(string home,HashSet<string> ids,CancellationToken token){
+            if(home!=HistorySources.SharedHome())throw new InvalidDataException();
+            var files=new List<string>{Path.Combine(home,"state_5.sqlite"),Path.Combine(home,HistoryDatabase)};
+            string sqlite=Path.Combine(home,"sqlite");
+            HistorySources.CheckDirectory(home,sqlite);
+            if(Directory.Exists(sqlite))
+                foreach(var path in Directory.EnumerateFiles(sqlite)){
+                    string ext=Path.GetExtension(path).ToLowerInvariant();
+                    if(ext==".db" || ext==".sqlite" || ext==".sqlite3")files.Add(path);
+                }
+            foreach(string path in files){
+                token.ThrowIfCancellationRequested();
+                HistoryFile.ValidatePath(path,home);
+                if(!File.Exists(path))continue;
+                using(var db=new ProjectReader(path,home,token,true)){
+                    var tables=new List<string>();
+                    db.Read("SELECT name FROM sqlite_master WHERE type='table' AND name IN "+
+                        "('threads','local_thread_catalog','thread_turns','thread_items','thread_history_projection_state')",
+                        1,5,r=>tables.Add(r[0]));
+                    foreach(string table in tables){
+                        string field=table=="threads"?"id":"thread_id";
+                        db.Read("SELECT DISTINCT "+field+" FROM "+table,1,500000,r=>{
+                            if(!String.IsNullOrEmpty(r[0]))ids.Add(r[0]);
+                        });
+                    }
+                }
+            }
+            string tombstones=Path.Combine(home,"tmp","provider-sync-tombstones.json");
+            HistoryFile.ValidatePath(tombstones,home);
+            if(File.Exists(tombstones))using(var input=HistoryFile.Open(tombstones,false,home)){
+                var records=Newtonsoft.Json.JsonConvert.DeserializeObject<string[]>(IO.Utf8.GetString(Net.Read(input,1024*1024)));
+                if(records==null)throw new InvalidDataException();
+                ids.UnionWith(records);
+            }
         }
         void Read(string query,int count,int limit,Action<string[]> add,params string[] args){
             token.ThrowIfCancellationRequested();

@@ -78,6 +78,8 @@ namespace AIWhale {
             CheckRoot(Root);
             string config="model_provider = \"ai-whale\"\n[model_providers.ai-whale]\nname = \"Offline index\"\n"+
                 "base_url = \"http://127.0.0.1:1/v1\"\nwire_api = \"responses\"\n"+
+                "[model_providers."+Provider.SharedId+"]\nname = \"Offline migration\"\n"+
+                "base_url = \"http://127.0.0.1:1/v1\"\nwire_api = \"responses\"\n"+
                 "[analytics]\nenabled = false\n[features]\nhooks = false\nplugins = false\napps = false\n"+
                 "shell_snapshot = false\nremote_plugin = false\nskip_host_skill_discovery = true\n";
             IO.Write(Path.Combine(Root,"config.toml"),IO.Utf8.GetBytes(config),new byte[0]);
@@ -112,7 +114,7 @@ namespace AIWhale {
             string path=PathFor(file);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             HistoryFile.ValidatePath(path);
-            using(var source=HistoryFile.Open(file.PathName))
+            using(var source=HistoryFile.Open(file.PathName,false,file.SharedRoot))
             using(var decoded=file.Compressed?new HistoryZstd(source):null)
             using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 var input=(Stream)decoded??source;
@@ -174,7 +176,10 @@ namespace AIWhale {
         // and a byte boundary. A provider id can have a different UTF-8 length.
         // Match both complete prefixes before translating that byte boundary.
         long TranslateParent(HistoryFile child,string parent,long end,long bytes){
-            if(!eligible.Contains(parent))throw new MissingParent();
+            List<HistoryFile> existing;
+            if(!eligible.Contains(parent) &&
+               !(legacyImport && !blocked.Contains(parent) && copies.TryGetValue(parent,out existing) &&
+                 existing.Any(x=>x.Target)))throw new MissingParent();
             var source=copies[parent].FirstOrDefault(x=>x.Key==child.Key);
             var target=copies[parent].FirstOrDefault(x=>x.Target);
             if(source==null || target==null)throw new MissingParent();
@@ -210,7 +215,8 @@ namespace AIWhale {
             try{
                 progress("正在核对对话正文…");
                 CheckCommit();
-                ProjectSidebar.CheckTarget(home);
+                if(legacyImport)CheckSharedHome(home,provider==Provider.SharedId);
+                else ProjectSidebar.CheckTarget(home);
                 if(!File.Exists(Path.Combine(home,ProjectReader.HistoryDatabase))){
                     var first=all.Values.First();
                     if(server==null)server=new CodexAppServer(cli,home,cancel,true);
@@ -218,7 +224,7 @@ namespace AIWhale {
                     server.InitializeTurnStore(first.Id);
                 }
                 CloseIndexServer();
-                using(var db=ProjectReader.OpenHistory(home,false,cancel)){
+                using(var db=ProjectReader.OpenHistory(home,false,cancel,legacyImport)){
                     foreach(var file in all.Values)
                         if(db.Covered(file))confirmed.Add(file.Id);
                 }
@@ -235,7 +241,19 @@ namespace AIWhale {
                         while(file!=null && seen.Add(file.Id)){
                             chain.Push(file);
                             if(file.Shape.parent==null)break;
-                            if(!all.TryGetValue(file.Shape.parent,out file)){chain.Clear();break;}
+                            string parent=file.Shape.parent;
+                            if(!all.TryGetValue(parent,out file)){
+                                // A migration may depend on a native parent.
+                                // Stage the parent only as sandbox input. Its
+                                // own rows must never be copied back.
+                                if(!legacyImport || !copies.ContainsKey(parent) ||
+                                   (file=copies[parent].SingleOrDefault(x=>x.Target))==null){
+                                    chain.Clear();break;
+                                }
+                                var shape=new HistoryShape();
+                                foreach(var line in file.Read(provider,cancel,shape))cancel.ThrowIfCancellationRequested();
+                                file.Shape=shape;
+                            }
                         }
                         foreach(var item in chain){batch.Add(item);bytes+=item.Shape.bytes;}
                     }while(handled<missing.Count && batch.Count<16 && bytes<96L*1024*1024);
@@ -255,15 +273,15 @@ namespace AIWhale {
                             CodexAppServer.HydrateCopies(cli,scratch,staged,provider,cancel,ready.Add);
                             if(ready.Count==0)continue;
                             CheckCommit();
-                            CheckHome(home,key=="Relay");
-                            using(var db=ProjectReader.OpenHistory(home,true,cancel)){
+                            CheckHome(home,provider==Provider.Id || provider==Provider.SharedId);
+                            using(var db=ProjectReader.OpenHistory(home,true,cancel,legacyImport)){
                                 db.AttachRebuilt(scratch);
                                 foreach(var file in ready){
-                                    if(confirmed.Contains(file.Id))continue;
+                                    if(!all.ContainsKey(file.Id) || confirmed.Contains(file.Id))continue;
                                     try{
                                         CheckCommit();
                                         long stagedSize=scratch.Validate(file);
-                                        using(var locked=HistoryFile.Open(file.PathName)){
+                                        using(var locked=HistoryFile.Open(file.PathName,false,file.SharedRoot)){
                                             file.CheckUnchanged();
                                             db.FillTimeline(file,stagedSize,CheckCommit);
                                             confirmed.Add(file.Id);

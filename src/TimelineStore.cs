@@ -17,20 +17,22 @@ namespace AIWhale {
             "first_user_item_id,final_agent_item_id,rollout_byte_offset,rollout_end_ordinal,rollout_end_byte_offset,root_turn_id,client_turn_id";
         const string Items="thread_id,turn_id,item_id,rollout_ordinal,created_at_ms,item_json,item_type,updated_at_ordinal,started_at_ms,completed_at_ms";
         const string Projection="thread_id,next_rollout_byte_offset,next_rollout_ordinal,items_revision,items_revision_byte_offset";
-        static string CheckedStore(string folder){
+        static string CheckedStore(string folder,string sharedRoot=null){
             string file=Path.Combine(folder,HistoryDatabase);
             foreach(var ext in new[]{"","-shm","-wal","-journal"}){
                 string path=file+ext;
-                HistoryFile.ValidatePath(path);
-                if(ext=="" || File.Exists(path))using(var f=HistoryFile.Open(path)){
+                HistoryFile.ValidatePath(path,sharedRoot);
+                if(ext=="" || File.Exists(path))using(var f=HistoryFile.Open(path,false,sharedRoot)){
                     if(ext=="-journal" && f.Length!=0)throw new IOException();
                 }
             }
             return file;
         }
-        internal static ProjectReader OpenHistory(string home,bool write,CancellationToken cancel){
-            ProjectSidebar.CheckTarget(home);
-            string path=CheckedStore(home);
+        internal static ProjectReader OpenHistory(string home,bool write,CancellationToken cancel,bool legacyImport=false){
+            if(legacyImport){
+                if(home!=HistorySources.SharedHome())throw new InvalidDataException();
+            }else ProjectSidebar.CheckTarget(home);
+            string path=CheckedStore(home,legacyImport?home:null);
             var store=new ProjectReader(cancel);
             try{
                 if(sqlite3_open_v2(IO.Utf8.GetBytes(path+"\0"),out store.db,

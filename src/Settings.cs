@@ -21,6 +21,7 @@ namespace AIWhale {
         public bool syncProjects { get; set; }
         public bool importOriginals { get; set; }
         public string historyFolder { get; set; }
+        public string nativeSelection {get;set;}
         public string selected { get; set; }
         public string mode { get; set; }
         public string channel { get; set; }
@@ -137,8 +138,9 @@ namespace AIWhale {
 
     // Manage two exact, delimited TOML additions. Keep the user's bytes,
     // including comments, BOM, newlines and edits outside the owned additions.
-    internal sealed class Provider {
+    internal sealed partial class Provider {
         internal const string Id="ai-whale";
+        internal const string SharedId="whale1";
         internal const string Start="# >>> AI Whale launcher / provider v1";
         internal const string End="# <<< AI Whale launcher / provider v1";
         internal const string SelectStart="# >>> AI Whale launcher / selection v1";
@@ -156,6 +158,12 @@ namespace AIWhale {
             catch { return "external"; }
         }
         internal static void CheckDirectory(string home){
+            if(HistorySources.IsShared(home)){
+                var exact=HistorySources.Normalize(home);
+                if(exact==null)throw new Notice("请选择与启动器目录分开的本机 Codex 目录。");
+                HistorySources.CheckDirectory(exact,exact);
+                return;
+            }
             string root=Path.GetFullPath(IO.Root).TrimEnd('\\')+"\\";
             if(!Path.GetFullPath(home).StartsWith(root,StringComparison.OrdinalIgnoreCase))
                 throw new Notice("启动器目录无效。");
@@ -190,10 +198,10 @@ namespace AIWhale {
             if(File.Exists(HelperPath) && IO.HashFile(HelperPath)==IO.Hash(bytes))return;
             IO.Write(HelperPath,bytes);
         }
-        internal static string Block(){
+        internal static string Block(string providerId=Id){
             // Basic TOML strings escape backslashes and double quotes.
             var path=HelperPath.Replace("\\","\\\\").Replace("\"","\\\"");
-            return Start+"\n[model_providers.ai-whale]\nname = \"AI Whale\"\nbase_url = \""+Net.Site+"/v1\"\nwire_api = \"responses\"\nsupports_websockets = false\n\n[model_providers.ai-whale.auth]\ncommand = \""+path+"\"\nargs = [\"provider-token\"]\ntimeout_ms = 15000\nrefresh_interval_ms = 240000\n"+End;
+            return Start+"\n[model_providers."+providerId+"]\nname = \"AI Whale\"\nbase_url = \""+Net.Site+"/v1\"\nwire_api = \"responses\"\nsupports_websockets = false\n\n[model_providers."+providerId+".auth]\ncommand = \""+path+"\"\nargs = [\"provider-token\"]\ntimeout_ms = 15000\nrefresh_interval_ms = 240000\n"+End;
         }
         internal byte[] Read(){
             if(!File.Exists(FileName))return new byte[0];
@@ -275,6 +283,7 @@ namespace AIWhale {
         internal string State(){
             try {
                 var text=IO.Utf8.GetString(Read());
+                if(HistorySources.IsShared(Home))return SharedMode(text);
                 Restore(text);
                 return text.Contains(SelectStart)?"relay":"direct";
             } catch(Exception){return "external";}
@@ -327,9 +336,9 @@ namespace AIWhale {
             foreach(var part in name.DotKeys)parts.Add(KeyText(part.Key));
             return parts.ToArray();
         }
-        static bool OwnedKey(string[] path){
+        static bool OwnedKey(string[] path,string owned=Id){
             return (path.Length==1 && path[0]=="model_provider") ||
-                (path.Length>=2 && path[0]=="model_providers" && path[1]==Id);
+                (path.Length>=2 && path[0]=="model_providers" && path[1]==owned);
         }
         static void StripMarkers(SyntaxNode node){
             if(node==null)return;
@@ -372,26 +381,26 @@ namespace AIWhale {
         // Codex can move the trailing marker past [desktop], [projects] and
         // other user tables. Do not remove text between markers. Only replace
         // the private relay provider and its selector, identified by TOML keys.
-        static string RepairManaged(string text){
+        static string RepairManaged(string text,string owned=Id){
             bool bom=text.StartsWith("\uFEFF",StringComparison.Ordinal);
             var raw=text.TrimStart('\uFEFF');
             var expected=Parse(raw);
             expected.Remove("model_provider");
             var providers=Table(expected,"model_providers");
-            if(providers!=null)providers.Remove(Id);
+            if(providers!=null)providers.Remove(owned);
             var doc=Toml.Parse(raw);
             for(int i=doc.KeyValues.ChildrenCount-1;i>=0;i--){
                 var item=(KeyValueSyntax)doc.KeyValues.GetChild(i);
-                if(OwnedKey(KeyParts(item.Key)))doc.KeyValues.RemoveChildAt(i);
+                if(OwnedKey(KeyParts(item.Key),owned))doc.KeyValues.RemoveChildAt(i);
             }
             for(int i=doc.Tables.ChildrenCount-1;i>=0;i--){
                 var table=(TableSyntaxBase)doc.Tables.GetChild(i);
                 var parts=KeyParts(table.Name);
-                if(OwnedKey(parts)){doc.Tables.RemoveChildAt(i);continue;}
+                if(OwnedKey(parts,owned)){doc.Tables.RemoveChildAt(i);continue;}
                 if(parts.Length!=1 || parts[0]!="model_providers")continue;
                 for(int j=table.Items.ChildrenCount-1;j>=0;j--){
                     var field=(KeyValueSyntax)table.Items.GetChild(j);
-                    if(KeyParts(field.Key)[0]==Id)table.Items.RemoveChildAt(j);
+                    if(KeyParts(field.Key)[0]==owned)table.Items.RemoveChildAt(j);
                 }
             }
             StripMarkers(doc);

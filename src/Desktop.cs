@@ -151,7 +151,8 @@ namespace AIWhale {
         }
         internal ProcessStartInfo LaunchInfo(string home,string threadId=null){
             var data=Path.Combine(home,"Desktop");
-            var info=Isolated(PathName,"--user-data-dir=\""+data+"\"",home);
+            bool shared=HistorySources.IsShared(home);
+            var info=Isolated(PathName,shared?"":"--user-data-dir=\""+data+"\"",home);
             if(threadId!=null){
                 if(!HistorySync.ValidId(threadId))throw new Notice("对话编号无效，请重新选择。");
                 // Pass the canonical deep link to the selected executable, not
@@ -159,7 +160,7 @@ namespace AIWhale {
                 info.Arguments+=" \"codex://threads/"+threadId+"\"";
             }
             info.WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            info.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]=data;
+            if(!shared)info.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]=data;
             return info;
         }
         internal void Start(string home,string threadId=null){
@@ -183,7 +184,7 @@ namespace AIWhale {
                         System.Threading.Thread.Sleep(250);
                     }
                 }
-                throw new Notice("Codex 未能在独立目录中启动，请完全退出已有桌面端后重试，或检查安装。");
+                throw new Notice("Codex 未能启动，请完全退出已有桌面端后重试，或检查安装。");
             }
         }
     }

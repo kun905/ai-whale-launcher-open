@@ -1,4 +1,4 @@
-[CmdletBinding()]param()
+﻿[CmdletBinding()]param()
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $temporary=Join-Path $env:TEMP ('AIWhalePackageTest-'+[Guid]::NewGuid().ToString('N'))
@@ -27,8 +27,9 @@ function Test-WhalePackage([string]$Folder,[string]$Kind) {
     foreach($dll in @('Newtonsoft.Json.dll','libzstd.dll')){
         if((Get-FileHash -LiteralPath "$Folder/$dll").Hash -ne (Get-FileHash -LiteralPath "build/app/$dll").Hash){throw 'Invalid history dependency'}
     }
-    foreach($notice in @('LICENSE','NOTICE.md','licenses/Newtonsoft.Json.txt','licenses/Zstandard.txt')){
-        if((Get-FileHash -LiteralPath "$Folder/$notice").Hash -ne (Get-FileHash -LiteralPath $notice).Hash){throw 'Missing distribution notices'}
+    foreach($notice in @('LICENSE','NOTICE.md','licenses/Newtonsoft.Json.txt','licenses/Zstandard.txt','licenses/CodexPlusNative.txt')){
+        $original=if($notice -eq 'licenses/CodexPlusNative.txt'){'native/THIRD_PARTY_NOTICES.txt'}else{$notice}
+        if((Get-FileHash -LiteralPath "$Folder/$notice").Hash -ne (Get-FileHash -LiteralPath $original).Hash){throw 'Missing distribution notices'}
     }
     $test=Join-Path $Folder 'Packaged.exe'
     & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$test" tests\Packaged.cs

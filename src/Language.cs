@@ -72,7 +72,7 @@ namespace AIWhale {
                     Provider.CheckDirectory(temp);
                     Directory.CreateDirectory(temp);
                     target=temp;
-                    IO.Write(new Provider(temp).FileName,IO.Utf8.GetBytes(Provider.Restore(IO.Utf8.GetString(before))));
+                    IO.Write(new Provider(temp).FileName,IO.Utf8.GetBytes(HistorySources.IsShared(home)?Provider.SharedPlain(IO.Utf8.GetString(before)):Provider.Restore(IO.Utf8.GetString(before))));
                 }
                 using(var server=new CodexAppServer(cli,target,CancellationToken.None)){
                     string version=server.UserVersion();
@@ -81,9 +81,10 @@ namespace AIWhale {
                 }
                 if(temp!=null){
                     var plain=IO.Utf8.GetString(new Provider(temp).Read());
-                    var merged=Provider.Enable(plain);
+                    bool shared=HistorySources.IsShared(home);
+                    var merged=shared?Provider.EnableShared(plain):Provider.Enable(plain);
                     var bytes=IO.Utf8.GetBytes(merged);
-                    if(ReadLocaleOverride(bytes)!=value || Provider.Restore(merged)!=plain)
+                    if(ReadLocaleOverride(bytes)!=value || (shared?Provider.SharedPlain(merged):Provider.Restore(merged))!=plain)
                         throw new Notice("语言变更校验未通过，原有配置已保留。");
                     IO.Write(config.FileName,bytes,before);
                 }

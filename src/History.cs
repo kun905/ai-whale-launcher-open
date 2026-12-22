@@ -40,8 +40,13 @@ namespace AIWhale {
         public int missingProjects {get;set;}
         public int projectsRemoved {get;set;}
         public int projectIssues {get;set;}
+        public bool legacyImport {get;set;}
+        public int preserved {get;set;}
         public int warnings {get{return skipped+conflicts+pending+filtered+projectIssues+missingProjects+detailIssues+missingBase;}}
         public string summary {get{
+            if(legacyImport)return "旧版新增 "+added+" 条，保留同编号 "+preserved+" 条不覆盖"+
+                (conflicts>0?"，另有 "+conflicts+" 条存在分歧未导入":"")+
+                (warnings>conflicts?"，部分记录需核对":"");
             if(detailIssues+missingBase>0)return "有 "+(detailIssues+missingBase)+" 条对话正文未确认，请查看详情";
             if(repaired>0 && warnings==0)return "已修复 "+repaired+" 条对话的消息索引";
             if(projectIssues+missingProjects>0)return "已同步 "+projects+" 个项目，部分项目需查看";
@@ -101,24 +106,47 @@ namespace AIWhale {
         byte[] before;
         readonly bool force;
         readonly Action beforeCommit;
+        // The normal launcher now lets Codex++ keep its native history in the
+        // user's original CODEX_HOME.  This flag is only for the explicit
+        // one-time migration from older AI Whale profile directories.
+        readonly bool legacyImport;
+        readonly HashSet<string> nativeIds=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string SharedRoot {get{return legacyImport?home:null;}}
 
-        HistorySync(Preferences prefs,string cli,Action<string> progress,CancellationToken cancel,bool force,Action beforeCommit){
+        HistorySync(Preferences prefs,string cli,Action<string> progress,CancellationToken cancel,bool force,Action beforeCommit,
+                    bool importLegacy=false){
             this.cli=cli;this.progress=progress;this.cancel=cancel;this.force=force;this.beforeCommit=beforeCommit;
-            home=prefs.ActiveHome();
-            projectSync=prefs.syncProjects;
+            report.legacyImport=legacyImport=importLegacy;
+            home=importLegacy?HistorySources.SharedHome():prefs.ActiveHome();
+            projectSync=!importLegacy && prefs.syncProjects;
             bool relay=prefs.mode=="relay";
-            key=relay?"Relay":String.IsNullOrEmpty(prefs.selected)?"Official":prefs.selected;
-            provider=relay?Provider.Id:"openai";
+            key=importLegacy?"Native."+HistorySources.Key(home):relay?"Relay":String.IsNullOrEmpty(prefs.selected)?"Official":prefs.selected;
+            provider=relay?(importLegacy?Provider.SharedId:Provider.Id):"openai";
             homes.Add("Official",IO.Data("Official"));
             homes.Add("Relay",IO.Data("Relay"));
             foreach(var profile in prefs.profiles)homes.Add(profile.id,Preferences.ProfileHome(profile.id));
-            foreach(var item in HistorySources.Roots(prefs))homes.Add(item.Key,item.Value);
+            if(importLegacy)homes.Add(key,home);
+            else foreach(var item in HistorySources.Roots(prefs))homes.Add(item.Key,item.Value);
             if(!homes.ContainsKey(key) || homes[key]!=home)throw new Notice("当前账号目录不一致，已停用本次同步。");
         }
         internal static HistoryResult Run(Preferences prefs,string cli,Action<string> progress,CancellationToken cancel,
             bool force=false,Action beforeCommit=null){
             if(!prefs.historySync)return new HistoryResult();
             using(var sync=new HistorySync(prefs,cli,progress,cancel,force,beforeCommit)){
+                return sync.Execute();
+            }
+        }
+        // Imports records that exist only in the old AI Whale-managed profile
+        // directories into the native CODEX_HOME.  Existing native records are
+        // never merged, replaced, renamed, archived, re-indexed or assigned to
+        // a project.  The caller must have closed Codex and provide the usual
+        // last-write guard.
+        internal static HistoryResult ImportLegacy(Preferences prefs,string cli,Action<string> progress,
+            CancellationToken stop,Action guard){
+            stop.ThrowIfCancellationRequested();
+            if(guard==null)throw new ArgumentNullException("guard");
+            guard();
+            using(var sync=new HistorySync(prefs,cli,progress,stop,true,guard,true)){
                 return sync.Execute();
             }
         }
@@ -135,7 +163,7 @@ namespace AIWhale {
             string path=Path.Combine(directory,"sync.lock");
             HistoryFile.ValidatePath(path);
             guard=new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-            statePath=Path.Combine(directory,"index.dpapi");
+            statePath=Path.Combine(directory,legacyImport?"import-"+key+".dpapi":"index.dpapi");
             HistoryFile.ValidatePath(statePath);
             if(!File.Exists(statePath)){ledger=new Ledger();return;}
             try{
@@ -154,6 +182,10 @@ namespace AIWhale {
             IO.Write(statePath,sealedBytes,before??new byte[0]);
         }
         internal static void CheckHome(string folder,bool relay,bool readOnlySource=false){
+            if(HistorySources.IsShared(folder)){
+                CheckSharedHome(folder,relay);
+                return;
+            }
             Provider.CheckDirectory(folder);
             var cfg=new Provider(folder);
             var state=cfg.State();
@@ -180,7 +212,7 @@ namespace AIWhale {
                !String.Equals(Path.GetFullPath(path),Path.Combine(home,Relative(name,false)),StringComparison.OrdinalIgnoreCase))return null;
             string actual=File.Exists(path)?path:path+".zst";
             if(!File.Exists(actual))return null;
-            using(HistoryFile.Open(actual)){}
+            using(HistoryFile.Open(actual,false,HistorySources.IsShared(home)?home:null)){}
             return path;
         }
         internal static List<LocalConversation> Recent(string home,bool relay,string cli,CancellationToken cancel){
@@ -188,7 +220,8 @@ namespace AIWhale {
             var list=new List<LocalConversation>();
             var unique=new HashSet<string>();
             using(var native=new CodexAppServer(cli,home,cancel)){
-                foreach(var t in native.LocalHistory(relay?Provider.Id:"openai")){
+                string provider=relay?(HistorySources.IsShared(home)?Provider.SharedId:Provider.Id):"openai";
+                foreach(var t in native.LocalHistory(provider)){
                     try{
                         var path=LocalPath(home,t.id,t.path);
                         if(path==null || !unique.Add(t.id))continue;
@@ -209,8 +242,15 @@ namespace AIWhale {
             CheckHome(home,relay);
             if(choice==null || LocalPath(home,choice.id,choice.path)==null)
                 throw new Notice("该对话已移动或归档，请重新选择。");
-            using(var server=new CodexAppServer(cli,home,CancellationToken.None))
-                server.IndexHistory(choice.id,choice.path,relay?Provider.Id:"openai");
+            using(var server=new CodexAppServer(cli,home,CancellationToken.None,true)){
+                if(HistorySources.IsShared(home)){
+                    // Native SQLite is authoritative after provider_sync.  An
+                    // older rollout may still identify its original provider.
+                    if(!server.ProjectThreads(new[]{choice.id},false,relay?Provider.SharedId:"openai")
+                              .Any(t=>t.id==choice.id && CodexAppServer.MatchesFile(t,choice.path)))
+                        throw new Notice("该对话已移动或归档，请重新选择。");
+                }else server.IndexHistory(choice.id,choice.path,relay?Provider.Id:"openai");
+            }
         }
         internal static IEnumerable<string> Discover(string root,string readOnlyRoot,CancellationToken token){
             foreach(string section in new[]{Live,Archived}){
@@ -235,34 +275,50 @@ namespace AIWhale {
             }
         }
         void ScanHome(string owner,string root){
-            var original=HistorySources.IsSource(owner)?root:null;
-            if(original==null)CheckHome(root,owner=="Relay",owner!=key);
+            bool native=legacyImport && owner==key;
+            // Legacy source configuration and authentication are irrelevant.
+            // Read the launcher's known directories as data-only inputs.
+            var original=HistorySources.IsSource(owner) || legacyImport && !native?root:null;
+            if(native)CheckSharedHome(root,provider==Provider.SharedId);
+            else if(original==null)CheckHome(root,owner=="Relay",owner!=key);
             else HistorySources.CheckDirectory(original,root);
             if(!Directory.Exists(root))return;
             var local=new Dictionary<string,HistoryFile>();
-            foreach(string path in Discover(root,original,cancel)){
+            foreach(string path in Discover(root,native?root:original,cancel)){
                 string file=Path.GetFileName(path);
                 var match=FilePattern.Match(file);
                 if(!match.Success){
-                    if(file.EndsWith(".jsonl") || file.EndsWith(".jsonl.zst"))report.skipped++;
+                    if(native){
+                        // Split or unfamiliar file names may still contain a
+                        // native ID.  Never import an old copy on top of it.
+                        foreach(Match part in Regex.Matches(file,@"(?i)[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}"))
+                            nativeIds.Add(part.Value);
+                    }else if(file.EndsWith(".jsonl") || file.EndsWith(".jsonl.zst"))report.skipped++;
                     continue;
                 }
                 string id=match.Groups["id"].Value;
+                if(native)nativeIds.Add(id);
                 if(local.ContainsKey(id)){blocked.Add(id);continue;}
                 bool archived=path.StartsWith(Path.Combine(root,Archived)+"\\",StringComparison.OrdinalIgnoreCase);
                 var item=new HistoryFile{Id=id,Key=owner,Home=root,PathName=path,Archived=archived,
-                    Target=owner==key,Compressed=match.Groups["zip"].Success,ReadOnlyRoot=original,Translate=TranslateParent};
+                    Target=owner==key,Compressed=match.Groups["zip"].Success,ReadOnlyRoot=original,
+                    SharedRoot=native?root:null,Translate=TranslateParent};
                 item.Refresh();
                 local.Add(id,item);
             }
             var index=Path.Combine(root,"session_index.jsonl");
-            if(File.Exists(index) && local.Count>0){
-                using(var file=HistoryFile.Open(index,false,original))
+            if(File.Exists(index) && (native || local.Count>0)){
+                using(var file=HistoryFile.Open(index,false,native?root:original))
                 using(var reader=new StreamReader(file,IO.Utf8)){
                     if(file.Length>64L*1024*1024)throw new InvalidDataException();
                     string line;
                     while((line=reader.ReadLine())!=null){
                         cancel.ThrowIfCancellationRequested();
+                        if(native){
+                            var label=JsonConvert.DeserializeObject<ThreadName>(line);
+                            if(label!=null && ValidId(label.id))nativeIds.Add(label.id);
+                            continue;
+                        }
                         if(line.Length>8192 || !line.Contains("thread_name"))continue;
                         try{
                             var label=JsonConvert.DeserializeObject<ThreadName>(line);
@@ -280,6 +336,19 @@ namespace AIWhale {
                 if(!copies.TryGetValue(pair.Key,out take))copies.Add(pair.Key,take=new List<HistoryFile>());
                 take.Add(pair.Value);
             }
+        }
+
+        static void CheckSharedHome(string folder,bool relay){
+            string root=HistorySources.SharedHome();
+            if(!HistorySources.IsShared(folder))throw new InvalidDataException();
+            var config=new Provider(root);
+            if(config.State()!=(relay?"relay":"direct"))throw new InvalidDataException();
+            var cfg=Provider.Parse(IO.Utf8.GetString(config.Read()));
+            string actual=Provider.Value(cfg,"model_provider")??"openai";
+            if(actual!=(relay?Provider.SharedId:"openai") || cfg.ContainsKey("sqlite_home") ||
+               cfg.ContainsKey("experimental_thread_store"))throw new InvalidDataException();
+            foreach(var name in new[]{Live,Archived})HistorySources.CheckDirectory(root,Path.Combine(root,name));
+            HistoryFile.ValidatePath(Path.Combine(root,"session_index.jsonl"),root);
         }
         static string Stamp(IEnumerable<HistoryFile> set){
             var text=new StringBuilder();
@@ -367,6 +436,7 @@ namespace AIWhale {
         }
 
         HistoryFile Apply(string id,List<HistoryFile> set,Entry entry,HistoryFile current){
+            if(legacyImport && (current!=null || nativeIds.Contains(id)))throw new HistoryConflict();
             if(current!=null && (current.ReadOnlyRoot!=null || current.Home!=home || !current.Target))
                 throw new InvalidDataException();
             string stage=Path.Combine(directory,"work-"+Guid.NewGuid().ToString("N"));
@@ -382,8 +452,8 @@ namespace AIWhale {
                     var source=set.First();
                     var file=Path.GetFileName(source.PathName);
                     if(source.Compressed)file=file.Substring(0,file.Length-4);
-                    bool putArchived=entry.archived && newestName==null;
-                    current=new HistoryFile{Key=key,Id=id,Home=home,Target=true,Archived=putArchived,Translate=TranslateParent,
+                    bool putArchived=entry.archived && (legacyImport || newestName==null);
+                    current=new HistoryFile{Key=key,Id=id,Home=home,Target=true,Archived=putArchived,Translate=TranslateParent,SharedRoot=SharedRoot,
                         PathName=Path.Combine(home,Relative(file,putArchived))};
                 }
                 string next=stage;
@@ -399,12 +469,16 @@ namespace AIWhale {
                 if(server==null)server=new CodexAppServer(cli,home,cancel,true);
                 if(beforeCommit!=null)beforeCommit();
                 foreach(var file in set)file.CheckUnchanged();
-                HistoryFile.ValidatePath(current.PathName);
+                HistoryFile.ValidatePath(current.PathName,SharedRoot);
                 cancel.ThrowIfCancellationRequested();
                 if(extended){
                     string dest=Path.GetDirectoryName(current.PathName);
-                    Directory.CreateDirectory(dest);Provider.CheckDirectory(dest);
+                    Directory.CreateDirectory(dest);HistorySources.CheckDirectory(SharedRoot,dest);
                     if(added){
+                        if(legacyImport){
+                            CheckSharedHome(home,provider==Provider.SharedId);
+                            if(!added || set.Any(x=>x.Target) || nativeIds.Contains(id))throw new HistoryConflict();
+                        }
                         if(File.Exists(current.PathName+".zst"))throw new HistoryConflict();
                         File.Move(next,current.PathName);
                     }else{
@@ -459,7 +533,7 @@ namespace AIWhale {
         }
         void Move(HistoryFile file,bool archive){
             var dest=Path.Combine(home,Relative(Path.GetFileName(file.PathName),archive));
-            HistoryFile.ValidatePath(dest);
+            HistoryFile.ValidatePath(dest,SharedRoot);
             if(File.Exists(dest) || File.Exists(dest+".zst"))throw new HistoryConflict();
             server.ArchiveHistory(file.Id,archive);
             file.PathName=dest;
@@ -490,6 +564,10 @@ namespace AIWhale {
             cancel.ThrowIfCancellationRequested();
             progress("正在检查本机对话…");
             OpenLedger();
+            if(legacyImport){
+                CheckSharedHome(home,provider==Provider.SharedId);
+                ProjectReader.ExistingIdentities(home,nativeIds,cancel);
+            }
             var seenHomes=new HashSet<string>();
             foreach(var profile in homes){
                 try{
@@ -522,6 +600,14 @@ namespace AIWhale {
                 if(!ledger.records.TryGetValue(id,out entry))ledger.records.Add(id,entry=new Entry());
                 Observe(entry,set);
                 var current=set.FirstOrDefault(t=>t.Target);
+                // A legacy import is strictly add-only. Existing native
+                // records remain the source of truth, including archive
+                // state, title, project membership and continuation cursor.
+                if(legacyImport && nativeIds.Contains(id)){
+                    if(set.Any(f=>!f.Target))report.preserved++;
+                    report.untouched++;
+                    continue;
+                }
                 // A missing file that existed at a prior sync may have been
                 // deliberately deleted. Do not restore it from a stale account.
                 if(entry.positions.Keys.Any(k=>!HistorySources.IsSource(k) && seenHomes.Contains(k) && !set.Any(x=>x.Key==k))){
