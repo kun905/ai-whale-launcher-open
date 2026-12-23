@@ -5,6 +5,7 @@
 // Copyright (c) 2026 BigPizzaV3 and CodexPlusPlus contributors.
 // AI Whale, 2026-12-19: read project-only data from independent homes,
 // reconcile local roots and IDs. Do not transfer an account's renderer state.
+// AI Whale, 2026-12-23: optional read-only preview with conflict reporting.
 using System;
 using System.IO;
 using System.Linq;
@@ -46,11 +47,11 @@ namespace AIWhale {
                 return true;
             }catch(Exception){return false;}
         }
-        internal static LocalProject Make(string name,IEnumerable<string> paths){
+        internal static LocalProject Make(string name,IEnumerable<string> paths,bool preview=false){
             var ordered=new List<string>();
             var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach(string value in paths){
-                string clean=Normalize(value);
+                string clean=preview?ProjectPreview.Clean(value):Normalize(value);
                 // Never silently broaden access or change the primary folder
                 // by dropping an unsupported secondary root.
                 if(clean==null || ordered.Count>=128)return null;
@@ -70,6 +71,7 @@ namespace AIWhale {
         internal readonly HashSet<string> Loose=new HashSet<string>();
         internal readonly HashSet<string> NativeMembers=new HashSet<string>();
         internal bool HasNativeIndex;
+        ProjectPreview preview;
         internal int Issues;
         readonly Dictionary<string,string> ids=new Dictionary<string,string>();
         readonly HashSet<string> known=new HashSet<string>();
@@ -78,23 +80,26 @@ namespace AIWhale {
         internal static bool Present(string home){
             return new[]{"state_5.sqlite",".codex-global-state.sqlite",".codex-global-state.json"}.Any(n=>File.Exists(Path.Combine(home,n)));
         }
-        internal static ProjectSource Read(string home,string original,CancellationToken token){
-            var result=new ProjectSource();
+        internal static ProjectSource Read(string home,string original,CancellationToken token,ProjectPreview preview=null){
+            var result=new ProjectSource{preview=preview};
             if(!Directory.Exists(home))return result;
             token.ThrowIfCancellationRequested();
             HistorySources.CheckDirectory(original,home);
             var state=Path.Combine(home,"state_5.sqlite");
             try{
-                if(File.Exists(state) && new FileInfo(state).Length>=512)result.ReadNative(home,original,token);
+                if(preview!=null)HistoryFile.ValidatePath(state,original);
+                if(preview!=null && !ProjectReader.DefaultStorage(home)){preview.CustomStorage();result.Issues++;}
+                else if(File.Exists(state) && new FileInfo(state).Length>=512)result.ReadNative(home,original,token);
+                else if(preview!=null && File.Exists(state)){preview.Skipped("state_5.sqlite");result.Issues++;}
             }catch(OperationCanceledException){throw;}
-            catch(Exception){result.Issues++;}
+            catch(Exception){if(preview!=null)preview.Skipped("state_5.sqlite");result.Issues++;}
             try{
-                var desktop=Path.Combine(home,".codex-global-state.sqlite");
-                var json=Path.Combine(home,".codex-global-state.json");
+                var desktop=Path.Combine(home,ProjectSidebar.Database);
+                var json=Path.Combine(home,ProjectSidebar.JsonFile);
                 JObject fields=null;
                 if(File.Exists(desktop)){
                     fields=new JObject();
-                    using(var db=new ProjectReader(home,original,true,token)){
+                    using(var db=new ProjectReader(home,original,true,token,preview!=null)){
                         db.CheckDesktopFormat();
                         db.Sidebar(r=>fields[r[0]]=Parse(r[1]));
                     }
@@ -108,7 +113,7 @@ namespace AIWhale {
                 }
                 if(fields!=null)result.ReadSidebar(fields,home,token);
             }catch(OperationCanceledException){throw;}
-            catch(Exception){result.Issues++;}
+            catch(Exception){if(preview!=null)preview.Skipped(ProjectSidebar.Database);result.Issues++;}
             return result;
         }
         internal static JToken Parse(string text){
@@ -121,14 +126,15 @@ namespace AIWhale {
         }
         void Add(string id,string name,IEnumerable<string> paths){
             if(String.IsNullOrWhiteSpace(id) || id.Length>4096 || ids.ContainsKey(id))return;
-            var proj=LocalProject.Make(name,paths);
+            var proj=LocalProject.Make(name,paths,preview!=null);
             if(proj==null){Issues++;return;}
             if(Projects.Count>=2048)throw new InvalidDataException();
             ids[id]=proj.Key;
             if(known.Add(proj.Key))Projects.Add(proj);
         }
         void ReadNative(string home,string original,CancellationToken token){
-            using(var db=new ProjectReader(home,original,false,token)){
+            using(var db=new ProjectReader(home,original,false,token,preview!=null)){
+                if(preview!=null)db.PreviewThreads(preview.IndexThread,preview.IndexEdge);
                 if(!db.HasTable("projects") || !db.HasTable("project_roots"))return;
                 var paths=new List<string>();
                 string id=null,name=null;
@@ -146,7 +152,7 @@ namespace AIWhale {
                         if(HistorySync.ValidId(r[0]) && r[1]!=null && ids.TryGetValue(r[1],out key)){
                             Assigned[r[0]]=key;
                             NativeMembers.Add(r[0]);
-                        }
+                        }else if(preview!=null)Issues++;
                     });
                     HasNativeIndex=true;
                 }
@@ -185,29 +191,48 @@ namespace AIWhale {
                     var item=local[id] as JObject;
                     if(item==null || item["rootPaths"]==null)continue;
                     string key;
-                    if(aliases.TryGetValue(id,out key)){ids[id]=key;continue;}
                     var paths=item["rootPaths"] as JArray;
+                    if(aliases.TryGetValue(id,out key) || (preview!=null && ids.TryGetValue(id,out key))){
+                        if(preview!=null){
+                            var sidebar=paths==null?null:LocalProject.Make(null,paths.Select(Text),true);
+                            if(sidebar==null || sidebar.Key!=key)preview.DisputedProject(key);
+                        }
+                        ids[id]=key;continue;
+                    }
                     if(paths==null || paths.Any(t=>Text(t)==null)){Issues++;continue;}
                     if(paths.Count>0)Add(id,Text(item["name"]),paths.Select(Text));
                 }
             }else if(oldRoots.Count>0){
                 var labels=fields["electron-workspace-root-labels"] as JObject;
+                Func<string,string> normalize=LocalProject.Normalize;
+                if(preview!=null)normalize=ProjectPreview.Clean;
+                var validRoots=new HashSet<string>(oldRoots.Select(normalize),StringComparer.OrdinalIgnoreCase);
+                if(preview!=null && validRoots.Contains(null))Issues++;
                 foreach(string path in order.Concat(oldRoots).Distinct(StringComparer.OrdinalIgnoreCase)){
-                    string root=LocalProject.Normalize(path);
-                    if(root!=null && oldRoots.Any(item=>String.Equals(LocalProject.Normalize(item),root,StringComparison.OrdinalIgnoreCase)))
+                    string root=normalize(path);
+                    if(root!=null && validRoots.Contains(root))
                         Add(path,labels==null?null:Text(labels[path]),new[]{root});
                 }
             }
-            foreach(string id in Strings(fields["projectless-thread-ids"]))
-                if(HistorySync.ValidId(id) && !Assigned.ContainsKey(id))Loose.Add(id);
+            foreach(string id in Strings(fields["projectless-thread-ids"])){
+                if(!HistorySync.ValidId(id))continue;
+                if(!Assigned.ContainsKey(id))Loose.Add(id);
+                else if(preview!=null)preview.DisputedMember(id);
+            }
             var hosts=fields["thread-project-membership-host-ids"] as JObject;
             if(assignments!=null)foreach(var entry in assignments.Properties()){
                 string thread=entry.Name;
                 var assignment=entry.Value as JObject;
-                if(!HistorySync.ValidId(thread) || Assigned.ContainsKey(thread) || Loose.Contains(thread) || assignment==null)continue;
+                if(!HistorySync.ValidId(thread) || Loose.Contains(thread) || assignment==null)continue;
                 var host=hosts==null?null:Text(hosts[thread]);
-                if(Text(assignment["projectKind"])!="local" || (host!=null && host!="local")){Loose.Add(thread);continue;}
                 string project,refId=Text(assignment["projectId"]);
+                bool remote=Text(assignment["projectKind"])!="local" || (host!=null && host!="local");
+                if(Assigned.ContainsKey(thread)){
+                    if(preview!=null && (remote || refId==null || !ids.TryGetValue(refId,out project) ||
+                        project!=Assigned[thread]))preview.DisputedMember(thread);
+                    continue;
+                }
+                if(remote){Loose.Add(thread);continue;}
                 if(refId!=null && ids.TryGetValue(refId,out project))Assigned[thread]=project;
                 else Loose.Add(thread);
             }

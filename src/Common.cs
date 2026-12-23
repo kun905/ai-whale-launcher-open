@@ -70,14 +70,14 @@ namespace AIWhale {
         internal static bool IsTier(long id){return id==3 || id==6 || id==25;}
         public long id {get;set;}
         public string name {get;set;}
-        public double rate {get;set;}
-        public bool subscription {get;set;}
+        public decimal? rate {get;set;}
+        public bool? subscription {get;set;}
     }
     internal sealed class Account {
         public string name {get;set;}
         public string email {get;set;}
-        public decimal balance {get;set;}
-        public decimal today {get;set;}
+        public decimal? balance {get;set;}
+        public decimal? today {get;set;}
         public long device_id {get;set;}
         public long group_id {get;set;}
         public string expires_at {get;set;}
@@ -134,9 +134,9 @@ namespace AIWhale {
                     using(var stream=req.GetRequestStream())stream.Write(b,0,b.Length);
                 }
                 using(var res=(HttpWebResponse)req.GetResponse()) {
-                    if(res.StatusCode!=HttpStatusCode.OK)throw new Notice("网站未返回预期结果，请稍后重试。");
+                    if(res.StatusCode!=HttpStatusCode.OK)throw new Notice("网站未返回预期结果，请稍后重试。",502);
                     var value=IO.Parse<APIReply<T>>(IO.Utf8.GetString(Read(res.GetResponseStream(),256*1024)));
-                    if(value==null || value.code!=0 || value.data==null)throw new Notice("授权服务没有返回有效数据。");
+                    if(value==null || value.code!=0 || value.data==null)throw new Notice("授权服务没有返回有效数据。",502);
                     return value.data;
                 }
             } catch(WebException ex) {
@@ -151,8 +151,8 @@ namespace AIWhale {
                 }
             }
         }
-        internal static string Credential() {
-            var value=Call<Access>("token",null,IO.ReadSession()).token;
+        internal static string Credential(string session=null) {
+            var value=Call<Access>("token",null,session??IO.ReadSession()).token;
             if(value==null || !Regex.IsMatch(value,@"\Aaw1_[0-9]{1,19}\.[0-9]{10}\.[A-Za-z0-9_-]{43}\z"))throw new Notice("未收到有效的短期凭证。");
             return value;
         }

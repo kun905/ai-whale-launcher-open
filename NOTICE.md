@@ -5,7 +5,25 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-The corresponding source archive for this release is `AI-Whale-Launcher-0.2.0-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
+The corresponding source archive for this release is `AI-Whale-Launcher-0.3.2-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
+
+AI Whale contributors, 2026-12-23: added read-only per-conversation diagnostics, synthetic pagination checks and a dedicated Windows launch mode. The diagnostics use the existing adapted history reader and manager UI. No upstream revision change in this beta.
+
+Beta 2 adds desktop metadata handling, message identity checks and anonymous read errors. The adapted HistoryFile.cs exposes optional line error details and a size limit to the diagnostic reader. Existing sync callers retain the original limits and exceptions.
+
+Version 0.2.2 beta 1 adds local preflight checks and progress reporting to the launcher. The adapted provider_sync.rs and sync_journal.rs now check for interrupted work, validate changed files and index rows, and guard writes and recovery. AI Whale added progress.rs, test-only write fault injection and isolated recovery tests. Existing upstream provenance and licenses are unchanged.
+
+Version 0.2.3 beta 1 extends Windows installation discovery, validation of desktop resources and selection of a specific executable. The launcher now distinguishes pending and verified accounts and checks the active workspace after switching. These are local changes to the host, UI and tests. No upstream code revision has changed.
+
+Version 0.2.4 beta 1 adds local receipt freshness and device binding for the AI Whale balance and usage view. It checks permitted groups before and after a change and distinguishes account-wide daily spending from device authorization. The implementation is local. No upstream code or service revision was merged.
+
+Version 0.3.0 beta 1 adds a local read-only project path preview, a standalone preview window, and finer diagnostic counts for missing index rows. The existing adapted ProjectSource.cs and project UI now support read-only inspection. Directory, session and shard checks were compared with CodexPlusPlus v2.9.17 (41b791b). No upstream relocation or repair writer was imported. Existing component baselines and license terms are unchanged.
+
+Version 0.3.1 beta 1 adds local Markdown export and a previewable, allowlisted diagnostic report. AI Whale extended the existing conversation picker and diagnostic reader. We compared the upstream Markdown and diagnostic handling through CodexPlusPlus v2.9.18 (4b939a2). The Windows exporter, branch checks and report formatting are local implementations. Existing upstream revision pins are unchanged.
+
+Version 0.3.1 beta 2 extends the adapted marketplace repair workflow, local result paging and the Windows CLI adapter. AI Whale added Windows directory identity checks, archive and manifest validation, guarded rollback, response limits and isolated fault tests. The upstream marketplace path handling and pagination were compared through [CodexPlusPlus v2.9.19](https://github.com/BigPizzaV3/CodexPlusPlus/tree/0f04f14eac8df0bb9d19b0f7decfd80dc4aaa1d3). No change to the imported revision or the pinned plugin snapshot.
+
+Version 0.3.2 adds a Windows launcher update worker, download progress, cancellation, in-place portable updates and silent installation of verified releases. These are local AI Whale changes. The build uses the existing release verification key and NSIS packaging. The test-only update simulation generates a temporary signing key in memory.
 
 ## CodexPlusPlus
 
@@ -36,7 +54,7 @@ The paginated history repair in src/Timeline.cs and src/TimelineStore.cs uses th
 | apps/codex-plus-manager/src/NativeAuthControls.tsx and GatewayProviders.tsx | src/Actions.cs adapts the request generation, pending selection, cancellation and completion guards to the official Codex CLI. |
 | apps/codex-plus-manager/src/gateway-model.ts | src/Official.cs ports maskToken and maskEmail. Only a masked address, plan and display workspace are retained. |
 | assets/inject/renderer-inject/00-prelude.js | src/Language.cs ports the managed locale and rollback logic in syncOfficialLocaleSetting. The desktop configuration is written using Codex app-server. |
-| crates/codex-plus-core/src/plugin_marketplace.rs | src/CuratedMarket.cs ports local marketplace validation, archive staging, safe path checks and directory replacement. Uses a pinned public snapshot with hash checks and both catalogs. |
+| crates/codex-plus-core/src/plugin_marketplace.rs | src/CuratedMarket.cs and src/MarketArchive.cs port local marketplace validation, archive staging, safe path checks and directory replacement. Uses a pinned public snapshot with hash checks and both catalogs. |
 | crates/codex-plus-core/src/app_paths.rs | src/Discovery.cs and src/Desktop.cs adapt Windows desktop and package discovery, directory selection and launch paths. |
 | crates/codex-plus-data/src/provider_sync.rs | src/History.cs, src/HistorySources.cs and src/HistoryFile.cs adapt the rollout scanner, provider metadata rewrite, progress and backup logic to separate local launcher profiles. The optional legacy importer uses these components to add missing conversations to the shared home. It leaves existing native conversations intact. |
 

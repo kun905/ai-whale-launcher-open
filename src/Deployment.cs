@@ -6,6 +6,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -117,11 +118,18 @@ try {
             progress.Report(new PackageStep("check","正在核对 Windows 登记的安装位置",false));
             for(int i=0;i<(registration.success?5:1);i++){
                 if(i>0)Thread.Sleep(500);
-                var app=StoreApp.FindPackage(true);
-                if(app.Version==null || Numeric(app.Version)<Numeric(version))continue;
-                app.CheckReady();
-                try{RejectLink(Pending);File.Delete(Pending);}catch{}
-                return (registration.already?"已识别现有 MSIX 版 · ":"MSIX 版已就绪 · ")+app.Version;
+                var candidates=StoreApp.Registrations(true).Where(r=>r.Number>=Numeric(version));
+                Notice failure=null;
+                foreach(var record in candidates){
+                    var app=record.Resolve();
+                    if(app==null)continue;
+                    try{app.CheckReady();}
+                    catch(Notice n){failure=n;continue;}
+                    catch(Exception){failure=new Notice("Windows 已登记程序，但未能确认此安装可用。");continue;}
+                    try{RejectLink(Pending);File.Delete(Pending);}catch{}
+                    return (registration.already?"已识别现有 MSIX 版 · ":"MSIX 版已就绪 · ")+app.Version;
+                }
+                if(failure!=null && i==(registration.success?4:0))throw failure;
             }
             throw new Notice(ExplainDeployment(registration.success?"APPX_PENDING":registration.code));
         }

@@ -10,13 +10,15 @@ using Microsoft.Web.WebView2.WinForms;
 namespace AIWhale {
     internal class Request {
         public string action {get;set;}
+        public int serial {get;set;}
         public string value {get;set;}
+        public string scope {get;set;}
     }
     internal sealed partial class MainForm : Form {
         readonly WebView2 view=new WebView2();
         readonly Preferences prefs=Preferences.Load();
         readonly System.Windows.Forms.Timer periodic=new System.Windows.Forms.Timer{Interval=1000*60*60*6};
-        readonly System.Windows.Forms.Timer refresh=new System.Windows.Forms.Timer{Interval=90000};
+        readonly System.Windows.Forms.Timer refresh=new System.Windows.Forms.Timer{Interval=10000};
         readonly System.Windows.Forms.Timer installWatch=new System.Windows.Forms.Timer{Interval=5500};
         StoreApp desktop=new StoreApp(),installed=new StoreApp(),unpacked=new StoreApp();
         StoreApp localDesktop=new StoreApp();
@@ -30,16 +32,27 @@ namespace AIWhale {
         HistoryResult historyResult;
 
         System.Collections.Generic.List<LocalConversation> historyChoices;
-        Account account;
         CancellationTokenSource pairing;
         string latest="",code="",updateLabel="启动时检查 GitHub 正式版";
+        Updates.ProgressInfo launcherUpdate;
+        CancellationTokenSource updateTask;
         bool initialized,busy,checking;
         string toolProgress="";
         string provider;
-        bool hasSession {get{return File.Exists(IO.SessionFile);}}
+        bool hasSession {get{return File.Exists(IO.SessionFile) && !(usage.Unreadable && usage.Stamp==SessionStamp());}}
         readonly Func<StoreApp> findRegistered;
         readonly Func<StoreApp> findPortable;
-        internal MainForm():this(StoreApp.FindPackage,Packages.Managed){autoDiscovery=true;}
+        readonly bool diagnosticOnly;
+        readonly bool previewOnly;
+        internal MainForm(bool diagnostics,bool preview):this(diagnostics){
+            previewOnly=preview;
+            if(preview)Text="AI Whale · 项目路径预览";
+        }
+        internal MainForm(bool diagnostics=false):this(StoreApp.FindPackage,Packages.Managed){
+            autoDiscovery=true;
+            diagnosticOnly=diagnostics;
+            if(diagnostics)Text="AI Whale · 只读检查";
+        }
         internal MainForm(Func<StoreApp> registered,Func<StoreApp> portable){
             findRegistered=registered;
             findPortable=portable;
@@ -51,11 +64,17 @@ namespace AIWhale {
             view.Dock=DockStyle.Fill;
             Controls.Add(view);
             Shown+=Open;
-            periodic.Tick+=async (s,e)=>await Check(false);
-            installWatch.Tick+=async (s,e)=>{if(!Ready && !busy && initialized && !IsDisposed)await InspectChange();};
-            refresh.Tick+=async (s,e)=>{if(Ready && !busy && hasSession && prefs.mode=="relay" && WindowState!=FormWindowState.Minimized)await RefreshQuiet();};
+            periodic.Tick+=async (s,e)=>{if(!diagnosticOpen && !previewOpen)await Check(false);};
+            installWatch.Tick+=async (s,e)=>{if(!Ready && !busy && initialized && !IsDisposed && !previewOpen)await InspectChange();};
+            refresh.Tick+=async (s,e)=>{await PollUsage(false);};
             FormClosing+=(s,e)=>{
-                if(historyTask!=null){historyTask.Cancel();Tip("正在安全停止对话同步，请稍后关闭。");e.Cancel=true;return;}
+                if(updateTask!=null){
+                    if(launcherUpdate!=null && launcherUpdate.cancellable)updateTask.Cancel();
+                    Tip("正在处理启动器更新，请稍候。");e.Cancel=true;return;
+                }
+                if(previewStop!=null){previewClosing=true;previewStop.Cancel();e.Cancel=true;return;}
+                if(diagnosticStop!=null){diagnosticStop.Cancel();e.Cancel=true;return;}
+                if(historyTask!=null){StopHistory();e.Cancel=true;return;}
                 if(toolProgress!=""){Tip("正在处理本机设置，请稍后关闭。");e.Cancel=true;return;}
                 if(packageTask!=null){
                     if(packageProgress!=null && packageProgress.cancellable)packageTask.Cancel();
@@ -65,11 +84,11 @@ namespace AIWhale {
                 if(pairing!=null)pairing.Cancel();
                 installWatch.Stop();refresh.Stop();periodic.Stop();
             };
-            FormClosed+=(s,e)=>{CloseSignIn();installWatch.Dispose();periodic.Dispose();refresh.Dispose();};
+            FormClosed+=(s,e)=>{usage.Reset();CloseSignIn();installWatch.Dispose();periodic.Dispose();refresh.Dispose();};
             Activated+=async(s,e)=>{
-                if(initialized && !busy && !IsDisposed){
+                if(initialized && !diagnosticOnly && !diagnosticOpen && !previewOnly && !previewOpen && !busy && !IsDisposed){
                     await InspectChange();
-                    if(Ready && hasSession && prefs.mode=="relay" && DateTime.UtcNow-lastUpdate>TimeSpan.FromSeconds(8))await RefreshQuiet();
+                    await PollUsage(true);
                 }
             };
         }
@@ -114,24 +133,38 @@ namespace AIWhale {
             view.CoreWebView2.PostWebMessageAsJson(IO.Serialize(new {type,data}));
         }
         void Tip(string text){Send("tip",text);}
+        object locale,sharedView;
         void Render(){
-            object locale=null;
-            if(Ready)try{locale=Language.Status(SharedConfig.Home(false));}catch{}
+            if(IsDisposed || Disposing)return;
+            bool showUsage=Ready && prefs.mode=="relay";
+            if(showUsage)usage.Observe(SessionStamp(),DateTimeOffset.UtcNow);
+            // A progress repaint must not compete for the files currently
+            // being checked for exclusive access or expose a half-written route.
+            if(activeSwitch==null || sharedView==null){
+                locale=null;
+                if(Ready)try{locale=Language.Status(SharedConfig.Home(false));}catch{}
+                sharedView=SharedConfig.View(nativeReport);
+            }
             Send("state",new {
-                version=Ready?desktop.Version:null,portable=Updates.IsPortable,latest,updateLabel,checking,probing,probeIssue,
+                version=Ready?desktop.Version:null,portable=Updates.IsPortable,latest,updateLabel,checking,launcherUpdate,probing,probeIssue,
+                programName=Ready?Path.GetFileName(desktop.PathName):null,
+                installations=programs.View(),programChoiceRequired=programs.Required,
                 msix=installed.Version,unpacked=unpacked.Version,channel=desktop.Channel,deploymentIssue,pendingPackage=Packages.HasPending,
                 localVersion=localDesktop.Version,localName=localDesktop.PathName==null?null:Path.GetFileName(localDesktop.PathName),
                 authTitle,packageProgress,verified=Verified,
-                busy,account=Ready?account:null,code,connected=Ready && hasSession,provider,mode=prefs.mode,dark=prefs.dark,
-                defaultSummary=Ready && prefs.mode=="direct"?identities.current:null,
-                shared=SharedConfig.View(nativeReport),historyProgress,history=Ready?historyResult:null,
+                busy,account=showUsage?RelaySelection.View(account,usage.Ready):null,
+                usage=showUsage?usage.View():null,
+                code,connected=showUsage && hasSession,provider,mode=prefs.mode,dark=prefs.dark,
+                identity=LaunchIdentity.View(identities,Ready && prefs.mode=="direct" && signedHome!=null,SelectedId,officialIssue),
+                defaultSummary=Ready && prefs.mode=="direct" && signedHome!=null?identities.current:null,
+                shared=sharedView,historyProgress,switching,history=Ready?historyResult:null,
                 language=locale,toolProgress,
                 profiles=Ready && prefs.mode=="direct"?identities.profiles:new System.Collections.Generic.List<Profile>(),
                 selected=Ready?SelectedId:""
             });
         }
         async Task Check(bool manual) {
-            if(checking)return;
+            if(checking || updateTask!=null)return;
             checking=true;updateLabel="正在检查 GitHub 正式版…";Render();
             try {
                 var r=await Task.Run(()=>Updates.Latest());
@@ -140,22 +173,6 @@ namespace AIWhale {
             }catch(Notice ex) { updateLabel=ex.Message; }
             finally { checking=false; Render(); if(manual)Tip(updateLabel); }
         }
-        DateTime lastUpdate=DateTime.MinValue;
-        async Task Fetch(){
-            try {
-                account=await Task.Run(()=>Net.Call<Account>("status",null,IO.ReadSession()));
-                lastUpdate=DateTime.UtcNow;
-            }catch(Notice ex){
-                account=null;
-                if(ex.Status==401)File.Delete(IO.SessionFile);
-                throw;
-            }
-        }
-        async Task RefreshQuiet(){
-            if(busy || pairing!=null)return;
-            busy=true;
-            try{await Fetch();}catch(Notice ex){Tip(ex.Message);}catch(Exception){Tip("暂时无法刷新账户。");}
-            finally{busy=false;Render();}
-        }
+
     }
 }

@@ -3,6 +3,26 @@
 use std::{fs::{self, File}, io::Write, path::{Path, PathBuf}};
 use anyhow::Context;
 
+// Unit tests inject a single Windows I/O failure after writing a temporary
+// file. No switch, environment variable or fault path exists in production.
+#[cfg(test)]
+pub(crate) mod write_fault {
+    use std::cell::Cell;
+    thread_local! {
+        static FAULT: Cell<Option<(usize, i32)>> = const { Cell::new(None) };
+    }
+    pub fn arm(skip: usize, code: i32) { FAULT.set(Some((skip, code))); }
+    pub fn fired() -> bool { FAULT.get().is_none() }
+    pub fn check() -> std::io::Result<()> {
+        match FAULT.take() {
+            Some((0, code)) => return Err(std::io::Error::from_raw_os_error(code)),
+            Some((skip, code)) => FAULT.set(Some((skip - 1, code))),
+            None => {}
+        }
+        Ok(())
+    }
+}
+
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     atomic_write_with(path, |file| file.write_all(bytes))
 }
@@ -75,6 +95,8 @@ pub(crate) fn atomic_write_stream(
         }
         write_contents(&mut temp_file)?;
         temp_file.flush()?;
+        #[cfg(test)]
+        write_fault::check()?;
         if let Some(permissions) = existing_permissions {
             temp_file.set_permissions(permissions)?;
         }

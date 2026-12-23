@@ -48,96 +48,84 @@ namespace AIWhale {
         async Task ResumeAccount(){
             if(!Ready || IsDisposed)return;
             provider=Provider.LegacyState();
-            if(prefs.mode=="relay" && hasSession){
-                try {await Fetch();}catch(Notice e){Tip(e.Message);}
-            }else await CheckOfficial();
+            if(prefs.mode=="relay")StartUsageRefresh();
+            else await CheckOfficial();
         }
-        static void CheckInstallation(StoreApp candidate){
-            var initial=candidate.Stamp();
-            var bundled=candidate.CLI;
-            candidate.CheckReady();
-            if(candidate.SeparateCli && bundled!=candidate.CLI){
-                initial=candidate.Stamp();
-                Packages.RequireTrusted(candidate);
-            }
-            if(candidate.Stamp()!=initial)throw new Notice("安装文件已更新，请重新检测。");
+        ProgramChoices programs=new ProgramChoices(new Installation[0],null,null,null);
+        void ApplyPrograms(ProgramChoices choices){
+            programs=choices;
+            installed=choices.ProgramFor("msix");
+            unpacked=choices.ProgramFor("portable");
+            localDesktop=choices.ProgramFor("local");
+            desktop=choices.Active==null?new StoreApp():choices.Active.App;
+            visibleStamp=choices.Active==null?"":choices.Active.ValidatedStamp;
+            probeIssue=choices.Issue;
+            ResetOfficial();
+            historyChoices=null;
+            if(Ready)deploymentIssue=null;
+            installWatch.Enabled=!Ready && !choices.AnyValid;
+        }
+        void ShowInstallation(string key){
+            var item=programs.Find(key);
+            if(String.IsNullOrWhiteSpace(item.PathName))throw new Notice("未能读取此程序的位置。");
+            var home=SharedConfig.Home(false);
+            MessageBox.Show(this,"程序位置\r\n"+item.PathName+"\r\n\r\n对话和项目的数据目录\r\n"+home+
+                "\r\n\r\n更换程序不会搬动记录。路径可能包含私人信息，请勿转发。",
+                "Codex 本机位置",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }
+        async Task ChooseInstallation(Installation selected){
+            ProgramChoices.Verify(selected);
+            await Task.Run(()=>Packages.RequireTrusted(selected.App));
+            if(IsDisposed)return;
+            programs.Choose(selected,prefs);
+            ApplyPrograms(programs);
+            lastScan="";
+            Send("installed",desktop.Channel);
+            Tip("已记住 "+Path.GetFileName(desktop.PathName)+" "+desktop.Version+"，下次启动生效。");
+            await ResumeAccount();
         }
         async Task SelectDesktop(string kind){
             if(kind!="file" && kind!="folder")return;
             var path=LocalPicker.Desktop(this,kind=="file");
             if(path==null)return;
             probing=true;Render();
+            Installation selected;
             try{
-                var selected=await Task.Run(()=>Packages.ResolveSelected(path));
-                if(selected==null)throw new Notice("未找到完整的 Codex 桌面端。请选择 ChatGPT.exe、Codex.exe 或包含 resources 的应用文件夹。");
-                if(Packages.SameDesktop(selected,installed))selected=installed;
-                else if(Packages.SameDesktop(selected,unpacked))selected=unpacked;
-                await Task.Run(()=>CheckInstallation(selected));
+                var located=await Task.Run(()=>Installations.Selected(path));
                 if(IsDisposed)return;
-                var oldChannel=prefs.channel;
-                var oldPath=prefs.desktopPath;
-                try{
-                    prefs.channel=selected.Channel;
-                    if(selected.External)prefs.desktopPath=selected.PathName;
-                    prefs.Save();
-                }catch{prefs.channel=oldChannel;prefs.desktopPath=oldPath;throw;}
-                if(selected.External)localDesktop=selected;
-                desktop=selected;visibleStamp=selected.Stamp();
-                signedHome=null;lastScan="";probeIssue="";deploymentIssue=null;
-                Send("installed",selected.Channel);
-                Tip("已识别并记住 "+Path.GetFileName(selected.PathName)+"，无需重新安装。");
+                selected=programs.Match(located);
             }catch(Notice e){Send("locate-error",e.Message);return;}
             catch(Exception){Send("locate-error","无法读取所选程序，请确认路径与访问权限。");return;}
             finally{
                 probing=false;
-                if(!IsDisposed){installWatch.Enabled=!Ready;Render();}
+                if(!IsDisposed)Render();
             }
-            if(!IsDisposed)await ResumeAccount();
+            await ChooseInstallation(selected);
         }
         async Task<bool> Probe(bool force,string choice){
             if(force){probing=true;probeIssue="";Render();}
             try{
-                var favorite=prefs.desktopPath;
-                var found=await Task.Run(()=>{
-                    var pkg=findRegistered();
-                    return new[]{pkg,findPortable(),autoDiscovery?Packages.FindLocal(favorite,pkg):new StoreApp()};
+                string preferred=prefs.channel,path=prefs.PreferredProgram,favorite=prefs.desktopPath;
+                var choices=await Task.Run(()=>{
+                    var found=Installations.Scan(findRegistered,findPortable,autoDiscovery,favorite,preferred,path);
+                    return new ProgramChoices(found.Items,found.Active,preferred,path);
                 });
                 if(IsDisposed)return false;
-                var stamp=String.Join("|",found.Select(x=>x.Version+":"+x.Stamp()));
-                if(!force && lastScan==stamp)return false;
-                lastScan=stamp;
-                string preferred=choice??prefs.channel;
-                if(choice!=null && !found.Any(x=>x.Version!=null && x.Channel==choice)){
-                    lastScan="";
-                    throw new Notice("尚未检测到这个版本，请完成安装后重新检测。");
-                }
-                if(!force){probing=true;probeIssue="";Render();}
-                StoreApp active=null;
-                var choices=found.Where(x=>x.Version!=null && (choice==null || x.Channel==choice))
-                    .OrderBy(x=>x.Channel==preferred?0:1).ToArray();
-                foreach(var candidate in choices){
-                    try{
-                        await Task.Run(()=>CheckInstallation(candidate));
-                        active=candidate;
-                        break;
-                    }catch(Exception ex){
-                        probeIssue=ex is Notice?ex.Message:"无法运行此版本的 Codex，请检查安装或换一个版本。";
-                        if(choice!=null){lastScan="";throw new Notice(probeIssue);}
-                        found[Array.IndexOf(found,candidate)]=new StoreApp();
+                if(!force && lastScan==choices.Stamp)return false;
+                lastScan=choices.Stamp;
+                if(choice!=null){
+                    var selected=choices.ForChannel(choice);
+                    if(selected==null){
+                        ApplyPrograms(choices);
+                        throw new Notice("尚未检测到可用的这个版本，请核对程序列表。");
                     }
+                    choices.Choose(selected,prefs);
                 }
-                if(IsDisposed)return false;
-                if(active!=null && choice!=null){
-                    var old=prefs.channel;
-                    try{prefs.channel=active.Channel;prefs.Save();}catch{prefs.channel=old;throw;}
-                }
-                installed=found[0];unpacked=found[1];localDesktop=found[2];
-                desktop=active??new StoreApp();visibleStamp=desktop.Stamp();signedHome=null;
-                if(Ready){probeIssue="";deploymentIssue=null;}
+                ApplyPrograms(choices);
                 return true;
             }finally{
                 probing=false;
-                if(!IsDisposed){installWatch.Enabled=!Ready;Render();}
+                if(!IsDisposed)installWatch.Enabled=!Ready && !programs.AnyValid;
             }
         }
         async Task Recheck(){

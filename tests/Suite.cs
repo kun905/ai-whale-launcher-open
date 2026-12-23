@@ -241,6 +241,8 @@ namespace AIWhale {
                             string js=@"(() => {const f=id=>document.getElementById('wl-'+id)
                                 if(!f('app'))return 'wait'
                                 if(!f('main').hidden)return !f('installer').hidden || f('primary').disabled ? 'wait' : 'ready'
+                                if(f('program-list').offsetWidth && f('program-list').querySelector('.wl-program-row[data-status=invalid]') &&
+                                   f('show-downloads').offsetWidth && !f('detect').disabled)return 'invalid'
                                 if(!f('version').textContent.includes('尚未安装') || !f('close-installer').hidden ||
                                     f('install-options').hidden || f('detect').disabled || !f('start-install').offsetWidth)return 'wait'
                                 return f('install-title').textContent})()";
@@ -252,7 +254,7 @@ namespace AIWhale {
                                 await view.CoreWebView2.ExecuteScriptAsync("document.getElementById('wl-detect').click()");
                             }else if(step==1){
                                 if(status=="\"连接或安装 Codex\"")continue;
-                                Test(status=="\"需要检查 Codex\"","incomplete install stays on setup screen");
+                                Test(status=="\"invalid\"","incomplete install is explained on setup screen");
                                 step=2;
                             }else if(status=="\"ready\""){
                                 step=3;break;
@@ -389,6 +391,7 @@ namespace AIWhale {
                     var web=view.CoreWebView2;
                     if(web==null)throw new Exception("WebView2 unavailable");
                     await WaitForControl(web,"document.querySelector('#wl-list .wl-profile:enabled')");
+                    await AccountPreview(host,web,home);
                     await web.ExecuteScriptAsync("document.querySelector('#wl-open-tools').click()");
                     await WaitForControl(web,"document.querySelector('#wl-language-apply:enabled')");
                     await web.ExecuteScriptAsync("document.querySelector('#wl-open-history').click()");
@@ -416,8 +419,12 @@ namespace AIWhale {
             var temp=Path.Combine(home,".tmp");
             var catalog=Path.Combine(temp,"plugins");
             Test(IO.Hash(bytes)==CuratedMarket.Digest,"verified upstream archive");
+            using(var stream=new MemoryStream(bytes,false)){
+                Test(CuratedMarket.DownloadFixture(stream,-1).Length==bytes.Length,"chunked archive accepted only at exact pinned digest");
+            }
             Test(Markets.Scan(desktop.CLI,home).Any(m=>m.curated && !m.ok && m.repair),"missing official catalog can be initialized");
-            Directory.CreateDirectory(catalog);
+            PutCatalog(catalog,"previous");
+            Test(Markets.Registered(desktop.CLI,home),"CLI recognizes the initial fixture before a failed swap");
             var marker=Path.Combine(catalog,"my-local-file.txt");
             File.WriteAllText(marker,"previous");
             Action<string> progress=Console.WriteLine;
@@ -427,7 +434,8 @@ namespace AIWhale {
             bytes[42]^=1;
             bool called=false;
             Test(Denied(()=>CuratedMarket.Install(home,bytes,()=>{called=true;return false;},progress)) && called &&
-                File.ReadAllText(marker)=="previous","restore original on failed CLI validation");
+                File.ReadAllText(marker)=="previous" && Markets.Registered(desktop.CLI,home) && CuratedMarket.Valid(catalog),
+                "restore original on failed validation and verify with real CLI");
             Test(CuratedMarket.Install(home,bytes,()=>Markets.Registered(desktop.CLI,home),progress),
                 "CLI recognizes repaired official market");
             var previous=Directory.GetDirectories(temp,"whale-before-*").Single();
@@ -437,6 +445,9 @@ namespace AIWhale {
             Test(results.Count(x=>x.curated)==1 && results[0].ok && CuratedMarket.Valid(catalog),"both catalogs validated, one official entry");
             File.WriteAllText(Path.Combine(catalog,".agents","plugins","marketplace.json"),"{}");
             Test(!CuratedMarket.Valid(catalog),"incomplete official catalog detected");
+            File.WriteAllText(Path.Combine(catalog,".agents","plugins","api_marketplace.json"),"{}");
+            Test(Markets.Scan(desktop.CLI,home).Any(x=>x.curated && !x.ok && x.repair) &&
+                !Markets.Registered(desktop.CLI,home),"corrupt manifests do not hide repair or permit a positive registration");
         }
         [STAThread]
         static int Main(string[] args) {
@@ -449,6 +460,13 @@ namespace AIWhale {
                 Environment.SetEnvironmentVariable("CODEX_HOME",IO.Data("fake-home"));
                 Config();Versions();Isolation();BrowserLogin();SetupAndSignIn();AccountDetails();
                 HistoryBasics();
+                if(args.Length>0 && args[0]=="export"){ReportTests();ExportTests();ExportWindowTests();}
+                if(args.Length>0 && args[0]=="preview")PreviewTests();
+                if(args.Length>0 && args[0]=="switch"){PreflightTests();SwitchTests();}
+                if(args.Length>0 && args[0]=="launch"){InstallationTests();LaunchTests();}
+                if(args.Length>0 && args[0]=="usage")UsageTests();
+                if(args.Length>0 && args[0]=="market-safety"){MarketPageTests();MarketSafetyTests();}
+                if(args.Length>0 && args[0]=="update"){UpdateTests();PortableUpdateTests();InstalledUpdateTests();}
                 var prefix="plugins-"+CuratedMarket.Revision+"/";
                 Test(CuratedMarket.Relative(prefix+"plugins/foo/")==@"plugins\foo" &&
                     new[]{"../other","dir/../../other","test:stream","other\\file","/absolute",".git/config","prn.txt","bad./abc"}
@@ -457,14 +475,16 @@ namespace AIWhale {
                 if(args.Length>0 && args[0]=="tools")LocalToolWindow();
                 if(args.Length>0 && args[0]=="first")FirstRunWindow();
                 var desktop=StoreApp.Find();
-                if(args.Length==3 && args[1]=="--desktop" &&
-                   new[]{"shared","accounts","legacy","original","reopen","history","history-limits","history-pages","history-route","language",
+                if(args.Length==4 && args[0]=="market" && args[2]=="--desktop" ||
+                   args.Length==3 && args[1]=="--desktop" &&
+                   new[]{"diagnostics","shared","accounts","legacy","original","reopen","history","history-limits","history-pages","history-route","language",
                        "projects","project-db","project-fresh","project-existing","timeline","timeline-window"}.Contains(args[0])){
-                    desktop=Packages.ResolveSelected(args[2]);
+                    desktop=Packages.ResolveSelected(args[args.Length-1]);
                     if(desktop==null || !desktop.External)throw new Exception("Choose a full portable desktop");
                     desktop.CheckReady();
                     Console.WriteLine("Verified portable desktop "+desktop.Version);
                 }
+                if(args.Length>0 && args[0]=="diagnostics")DiagnosticTests(desktop);
                 if(args.Length>0 && args[0]=="accounts")SharedAccounts(desktop);
                 if(args.Length>0 && args[0]=="shared")SharedHistory(desktop);
                 if(args.Length>0 && args[0]=="legacy")LegacyImport(desktop);

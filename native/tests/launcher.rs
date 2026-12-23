@@ -46,6 +46,19 @@ impl Fixture {
     }
 }
 
+#[test]
+fn preflight_respects_live_legacy_owner_without_mutating_the_lock() {
+    let f = Fixture::new();
+    let lock = f.home.join("tmp/provider-sync.lock");
+    fs::create_dir_all(&lock).unwrap();
+    let owner = json!({"pid":std::process::id(), "startedAt":u64::MAX}).to_string();
+    fs::write(lock.join("owner.json"), &owner).unwrap();
+    call(&f.home, "status", None, "busy");
+    assert_eq!(fs::read_to_string(lock.join("owner.json")).unwrap(), owner);
+    assert!(!f.home.join("tmp/provider-sync.lifecycle.lock").exists());
+    assert_eq!(f.provider(), "openai");
+}
+
 fn call(home: &Path, action: &str, provider: Option<&str>, expected: &str) -> Value {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_WhaleHistory"));
     cmd.env("CODEX_HOME", home.join("ignored-default"))
@@ -61,6 +74,163 @@ fn call(home: &Path, action: &str, provider: Option<&str>, expected: &str) -> Va
     assert_eq!(summary["code"], expected, "{summary}");
     assert_eq!(summary["ok"], out.status.success());
     summary
+}
+
+// Simulate the desktop host at real, synchronous write boundaries. The child
+// sees only the disposable fixture. Even a failed job must redact its output.
+fn interactive(
+    f: &Fixture,
+    action: &str,
+    expected: &str,
+    mut permit: impl FnMut(&str) -> bool,
+) -> Vec<String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_WhaleHistory"));
+    cmd.arg(action).arg(&f.home).env("CODEX_HOME", f.home.join("ignored-default"));
+    if action == "sync-progress" {
+        cmd.arg("whale1");
+    }
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut phases = Vec::<String>::new();
+    let mut denied = false;
+    let mut finished = false;
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        let line = line.unwrap();
+        assert!(!finished && line.len() < 4096);
+        assert!(!line.contains("fixture-") && !line.contains(THREAD) && !line.contains("测试"));
+        let event: Value = serde_json::from_str(&line).unwrap();
+        match event["phase"].as_str() {
+            Some("guard") => {
+                assert!(!denied, "a denied worker may not seek another grant");
+                denied = !permit(phases.last().map(String::as_str).unwrap_or("start"));
+                input.write_all(if denied { b"stop\r\n" } else { b"ok\r\n" }).unwrap();
+                input.flush().unwrap();
+            }
+            Some(phase) => {
+                assert!(!denied);
+                assert!(event["done"].as_u64().unwrap() <= event["total"].as_u64().unwrap());
+                if phases.last().is_none_or(|p| p != phase) {
+                    phases.push(phase.into());
+                }
+            }
+            None => {
+                assert_eq!(event["code"], expected, "{event} {phases:?}");
+                assert_eq!(event["pending"], expected == "pending");
+                finished = true;
+            }
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(finished && output.stderr.is_empty());
+    assert_eq!(output.status.success(), matches!(expected, "synced" | "ready" | "recovered"));
+    phases
+}
+
+#[test]
+fn guarded_pipeline_reports_real_phases_and_skips_clean_work() {
+    let f = Fixture::new();
+    let phases = interactive(&f, "sync-progress", "synced", |_| true);
+    assert_eq!(phases, ["scan", "plan", "backup", "sync", "index", "verify"]);
+    assert_eq!(f.provider(), "whale1");
+    let phases = interactive(&f, "sync-progress", "synced", |_| true);
+    assert_eq!(phases, ["scan", "plan", "verify"]);
+    assert!(interactive(&f, "recover-progress", "ready", |_| true).is_empty());
+}
+
+#[test]
+fn refuses_unattended_or_denied_write_and_recovers_after_each_boundary() {
+    let unattended = Fixture::new();
+    let out = Command::new(env!("CARGO_BIN_EXE_WhaleHistory"))
+        .arg("sync-progress").arg(&unattended.home).arg("whale1").output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8(out.stdout).unwrap().contains(r#""code":"guard""#));
+    assert!(!unattended.home.join("backups_state").exists());
+    for stop in ["start", "backup", "sync", "index", "verify"] {
+        let f = Fixture::new();
+        let pending = matches!(stop, "sync" | "index" | "verify");
+        let expected = if pending { "pending" } else { "guard" };
+        interactive(&f, "sync-progress", expected, |phase| phase != stop);
+        assert_eq!(f.provider(), if stop == "verify" { "whale1" } else { "openai" });
+        let partial = fs::read_to_string(&f.parent).unwrap();
+        assert_eq!(partial.contains("whale1"), matches!(stop, "index" | "verify"));
+        if pending {
+            call(&f.home, "status", None, "pending");
+            call(&f.home, "sync", Some("whale1"), "pending");
+            fs::write(&f.parent, format!("{partial}{APPEND}")).unwrap();
+            let sibling = f.home.join("sessions/rollout-new.jsonl");
+            fs::write(&sibling, &f.original).unwrap();
+            let db = Connection::open(f.home.join("state_5.sqlite")).unwrap();
+            db.execute("INSERT INTO threads VALUES ('new','whale1','new')", []).unwrap();
+            interactive(&f, "recover-progress", "pending", |_| false);
+            assert_eq!(fs::read_to_string(&f.parent).unwrap(), format!("{partial}{APPEND}"));
+            let phases = interactive(&f, "recover-progress", "recovered", |_| true);
+            assert_eq!(phases, ["recover"]);
+            assert_eq!(fs::read_to_string(&f.parent).unwrap(), format!("{}{APPEND}", f.original));
+            assert_eq!(fs::read_to_string(sibling).unwrap(), f.original);
+            assert_eq!(db.query_row("SELECT model_provider FROM threads WHERE id='new'", [],
+                |r| r.get::<_,String>(0)).unwrap(), "whale1");
+        } else {
+            assert!(!f.home.join("backups_state").exists());
+            assert_eq!(partial, f.original);
+        }
+        call(&f.home, "status", None, "ready");
+        assert_eq!(f.provider(), "openai");
+    }
+}
+
+#[test]
+fn exclusive_file_lock_before_scan_or_rewrite_never_commits_an_index_change() {
+    use std::os::windows::fs::OpenOptionsExt;
+    for stop in ["start", "backup", "sync"] {
+        let f = Fixture::new();
+        let mut held = None;
+        interactive(&f, "sync-progress", "busy", |phase| {
+            if stop == phase && held.is_none() {
+                held = Some(fs::OpenOptions::new().read(true).share_mode(0).open(&f.parent).unwrap());
+            }
+            true
+        });
+        assert!(held.is_some());
+        drop(held);
+        assert_eq!(f.provider(), "openai");
+        assert_eq!(fs::read_to_string(&f.parent).unwrap(), f.original);
+        call(&f.home, "status", None, "ready");
+    }
+}
+
+#[test]
+fn index_failure_restores_headers_before_reporting_failure() {
+    let f = Fixture::new();
+    let db = Connection::open(f.home.join("state_5.sqlite")).unwrap();
+    db.execute_batch("CREATE TRIGGER denied BEFORE UPDATE ON threads
+        BEGIN SELECT RAISE(ABORT, 'fixture-write-denied'); END;").unwrap();
+    let phases = interactive(&f, "sync-progress", "failed", |_| true);
+    assert_eq!(phases.last().unwrap(), "recover");
+    assert_eq!(f.provider(), "openai");
+    assert_eq!(fs::read_to_string(&f.parent).unwrap(), f.original);
+    call(&f.home, "status", None, "ready");
+}
+
+#[test]
+fn changed_index_during_verification_stays_blocked_until_conflict_is_resolved() {
+    let f = Fixture::new();
+    let db = Connection::open(f.home.join("state_5.sqlite")).unwrap();
+    interactive(&f, "sync-progress", "pending", |phase| {
+        if phase == "verify" {
+            db.execute("UPDATE threads SET model_provider='other',title='edited'", []).unwrap();
+        }
+        true
+    });
+    assert_eq!(f.provider(), "other");
+    interactive(&f, "recover-progress", "pending", |_| true);
+    assert_eq!(f.provider(), "other");
+    call(&f.home, "status", None, "pending");
+    db.execute("UPDATE threads SET model_provider='whale1'", []).unwrap();
+    interactive(&f, "recover-progress", "recovered", |_| true);
+    assert_eq!(f.provider(), "openai");
+    assert_eq!(db.query_row("SELECT title FROM threads", [], |r| r.get::<_,String>(0)).unwrap(), "edited");
 }
 
 #[test]

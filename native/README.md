@@ -6,11 +6,19 @@ WhaleHistory is a Windows x64 helper for the AI Whale launcher. It runs the Rust
 
 The launcher must stop Codex before starting a write, verify its selected local home and prepare the selected provider. The helper receives an explicit home with a valid config.toml. It does not select accounts or handle credentials, custom provider configuration, network connections or billing.
 
-- `WhaleHistory.exe status "ABSOLUTE_HOME"` checks for pending recovery.
+- `WhaleHistory.exe status "ABSOLUTE_HOME"` checks for pending recovery and an active or indeterminate provider-sync lock without claiming ownership.
 - `WhaleHistory.exe sync "ABSOLUTE_HOME" openai` and `WhaleHistory.exe sync "ABSOLUTE_HOME" whale1` are the only supported targets. The target must match the active config.
 - `WhaleHistory.exe recover "ABSOLUTE_HOME"` requests conditional rollback of an interrupted AI Whale sync in this home. Completed jobs are left intact. A pending job belonging to a different application must be recovered there.
 
-Use an isolated disposable home when testing. Each command returns one JSON object. Success has exit code 0 and `ok: true`. A nonzero exit or invalid output must block launch. A busy result may indicate an unavailable rollout or a held lock. Wait for local writers to finish before retrying. Never kill the helper during an update.
+Use an isolated disposable home when testing. Each command above returns one JSON object. Success has exit code 0 and `ok: true`. A nonzero exit or invalid output must block launch. A busy result may indicate an unavailable rollout or a held lock. Wait for local writers to finish before retrying. Never kill the helper during an update.
+
+## M2 host protocol
+
+The launcher uses `sync-progress "ABSOLUTE_HOME" openai|whale1` and `recover-progress "ABSOLUTE_HOME"` with redirected pipes. Each stdout line is a JSON object. The final line is the same summary as before. Earlier lines carry a `phase` and nonnegative `done` and `total` counters. Known phases are `scan`, `plan`, `backup`, `sync`, `index`, `verify` and `recover`. A zero total means that only the phase is available. Stages with no work can be skipped.
+
+The worker also sends `{"phase":"guard"}` at write boundaries. The host rechecks desktop process identity and the intended operation before replying with one flushed `ok` line. Any other reply or a closed pipe stops further writes. An interrupted job may require explicit recovery. Never approve all requests automatically in production.
+
+Locked or changed rollout files stop the update before the index commits. The worker rechecks backup space using the selected headers, database files and largest replacement. A `space` result includes a byte deficit in `shortfall`. It verifies the hashes of changed files and final images of touched index rows before marking the journal complete. Recovery compensates only matching changes. A pending journal blocks the next switch, including after a failed recovery.
 
 ## Upstream source map
 
@@ -20,7 +28,7 @@ Use an isolated disposable home when testing. Each command returns one JSON obje
 | src/storage.rs, src/backup.rs, src/retention_state.rs | codex-plus-data/src | Relevant storage, validation and private file functions only. |
 | src/codex_sqlite.rs, src/settings.rs, src/session_retention_guard.rs | codex-plus-core/src | Local database discovery, atomic writes and Windows path validation. Explicit local home only. No link following. |
 | src/watcher.rs, src/windows_integration.rs | codex-plus-core/src | Windows process identities and lock ownership using the upstream checked snapshot and executable-name check from app_paths.rs. |
-| src/main.rs, src/offsets.rs, tests/launcher.rs | AI Whale | Restricted command interface, sanitized counters, offset-preserving metadata update and end-to-end fixtures. |
+| src/main.rs, src/progress.rs, src/offsets.rs, tests/launcher.rs | AI Whale | Restricted command interface, guarded progress protocol, sanitized counters, offset-preserving metadata update and end-to-end fixtures. |
 
 The launcher uses six-byte provider identifiers `openai` and `whale1`. Only the provider literal in session metadata is replaced. Other bytes, including whitespace, paginated body data and branch offsets, stay intact. A rollout with an unsupported header stays untouched and increments `preserved`. The selected SQLite provider still updates. The helper also counts `.jsonl.zst` files separately in `compressed`. Ordinary synchronization leaves these compressed files intact. The native paginated message store is reused and missing message text is never synthesized. The scan counts files and index changes, not verified conversation turns.
 

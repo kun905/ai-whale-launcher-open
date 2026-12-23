@@ -258,6 +258,8 @@ pub enum ProviderSyncStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderSyncResult {
+    #[serde(skip)]
+    pub space_shortfall: u64,
     pub status: ProviderSyncStatus,
     pub message: String,
     pub target_provider: String,
@@ -297,6 +299,14 @@ pub fn recover_provider_sync_from_backup(
     home: &Path,
     backup_dir: &Path,
 ) -> anyhow::Result<ProviderSyncRecoveryReport> {
+    recover_with_guard(home, backup_dir, &|| Ok(()))
+}
+
+pub(crate) fn recover_with_guard(
+    home: &Path,
+    backup_dir: &Path,
+    guard: &dyn Fn() -> anyhow::Result<()>,
+) -> anyhow::Result<ProviderSyncRecoveryReport> {
     let _guard = try_acquire_provider_sync_lifecycle_guard(Some(home))?;
     let root = fs::canonicalize(home.join("backups_state/provider-sync"))?;
     let backup = fs::canonicalize(backup_dir)?;
@@ -310,7 +320,7 @@ pub fn recover_provider_sync_from_backup(
     }
     let path = backup.join("recovery-journal.json");
     let mut journal = SyncJournal::load_for_recovery(&path, home, &provider_sync_db_paths(home))?;
-    let errors = journal.rollback();
+    let errors = journal.rollback_guarded(guard);
     Ok(ProviderSyncRecoveryReport {
         completed: errors.is_empty(),
         recovery_journal_path: path,
@@ -328,6 +338,7 @@ pub enum ProviderSyncProgressPhase {
     BackingUp,
     Rewriting,
     UpdatingIndexes,
+    Verifying,
     RollingBack,
     Complete,
 }
@@ -1230,6 +1241,18 @@ pub fn run_provider_sync_with_target_and_progress(
         require_stopped_app,
         || {},
         report_progress,
+        &|| Ok(()),
+    )
+}
+
+pub(crate) fn run_guarded_sync(
+    home: &Path,
+    provider: &str,
+    progress: &crate::progress::LauncherProgress,
+) -> ProviderSyncResult {
+    run_provider_sync_with_target_in_home(
+        home.to_path_buf(), Some(provider), false, || {},
+        |p| progress.report(p), &|| progress.check(),
     )
 }
 
@@ -1239,6 +1262,7 @@ fn run_provider_sync_with_target_in_home<BeforeFirstWrite, ReportProgress>(
     require_stopped_app: bool,
     before_first_write: BeforeFirstWrite,
     mut report_progress: ReportProgress,
+    guard: &dyn Fn() -> anyhow::Result<()>,
 ) -> ProviderSyncResult
 where
     BeforeFirstWrite: FnOnce(),
@@ -1347,6 +1371,15 @@ where
         // issue #982：扫描已经逐个读过这些文件，这里直接复用其结果，不再二次读盘。
         let mut repair_audit = repair_audit;
         repair_audit.scanned_rollout_files = total_rollout_files;
+        // The launcher switches a shared home. A skipped session must not be
+        // followed by a successful index commit for the remaining sessions.
+        if !scanned_skipped_rollout_files.is_empty() {
+            let mut blocked = result(ProviderSyncStatus::Skipped, "Session locked",
+                &target_provider, None, 0, 0);
+            blocked.repair_audit = repair_audit;
+            blocked.skipped_locked_rollout_files = scanned_skipped_rollout_files;
+            return Ok(blocked);
+        }
         // Codex uses absolute byte offsets for paginated history and branch ancestry.
         // Keep all headers intact if any in the same rollout is not losslessly editable.
         let planned = rewrite_plans.len();
@@ -1392,6 +1425,9 @@ where
             && global_state_update_count == 0
             && canonical_rebuild_count == 0
         {
+            report_provider_sync_progress(&mut report_progress, ProviderSyncProgressPhase::Verifying,
+                total_rollout_files, total_rollout_files, 0, 0, 0);
+            guard()?;
             revalidate_provider_sync_target_snapshot(
                 &config_path,
                 explicit_target_provider,
@@ -1438,6 +1474,16 @@ where
             0,
             scanned_skipped_rollout_files.len(),
         );
+        guard()?;
+        revalidate_provider_sync_target_snapshot(&config_path, explicit_target_provider, &target_snapshot)
+            .map_err(anyhow::Error::msg)?;
+        let shortfall = rewrite_shortfall(&home, &rewrite_plans, fs2::available_space(&home)?)?;
+        if shortfall > 0 {
+            let mut blocked = result(ProviderSyncStatus::Skipped, "Backup space insufficient",
+                &target_provider, None, 0, 0);
+            blocked.space_shortfall = shortfall;
+            return Ok(blocked);
+        }
         let backup_dir = create_bulk_backup(&home, &target_provider, &rewrite_plans)?;
         failure_result = Some(result(
             ProviderSyncStatus::Failed,
@@ -1447,14 +1493,10 @@ where
             0,
             0,
         ));
-        let mut journal = SyncJournal::new(&backup_dir)?;
-        failure_result.as_mut().unwrap().recovery_journal_path = Some(journal.path().to_path_buf());
         let mut rollout_journal = Vec::new();
-        let mut eligible_rewrite_plans = Vec::new();
         for plan in &rewrite_plans {
             let mut writer = HashingWriter::new(std::io::sink());
-            // 规划之后才被独占打开的 rollout（Windows 共享冲突）与重写阶段一样跳过，
-            // 不能让一个被锁的文件把整次同步打成失败。
+            // Detect a newly locked or changed file before preparing a journal.
             let (before, before_bytes) = match stream_rewrite_rollout_session_meta_providers_with_len(
                 &plan.path,
                 &target_provider,
@@ -1480,22 +1522,34 @@ where
                     applied: None,
                     restored: false,
                 });
-                eligible_rewrite_plans.push(plan.clone());
             } else {
                 scanned_skipped_rollout_files.push(plan.path.clone());
             }
         }
+        if !scanned_skipped_rollout_files.is_empty() {
+            let failed = failure_result.as_mut().unwrap();
+            failed.skipped_locked_rollout_files = scanned_skipped_rollout_files;
+            anyhow::bail!("Session changed or locked after planning");
+        }
+        guard()?;
+        revalidate_provider_sync_target_snapshot(&config_path, explicit_target_provider, &target_snapshot)
+            .map_err(anyhow::Error::msg)?;
+        let mut journal = SyncJournal::new(&backup_dir)?;
+        failure_result.as_mut().unwrap().recovery_journal_path = Some(journal.path().to_path_buf());
         journal.prepare_rollouts(rollout_journal)?;
         let applied = match apply_bulk_session_rewrite_plans(
-            &eligible_rewrite_plans,
+            &rewrite_plans,
             &target_provider,
             total_rollout_files,
             scanned_skipped_rollout_files.len(),
             &mut report_progress,
+            guard,
         ) {
             Ok(applied) => applied,
             Err(error) => {
-                let recovery_errors = journal.rollback();
+                report_provider_sync_progress(&mut report_progress, ProviderSyncProgressPhase::RollingBack,
+                    total_rollout_files, total_rollout_files, rewrite_plans.len(), 0, 0);
+                let recovery_errors = journal.rollback_guarded(guard);
                 let mut failed = result(
                     if recovery_errors.is_empty() {
                         ProviderSyncStatus::Failed
@@ -1524,6 +1578,9 @@ where
             scanned_skipped_rollout_files.len() + applied.skipped_locked_rollout_files.len(),
         );
         let apply_result = (|| -> anyhow::Result<(SqliteUpdateCounts, usize)> {
+            guard()?;
+            revalidate_provider_sync_target_snapshot(&config_path, explicit_target_provider, &target_snapshot)
+                .map_err(anyhow::Error::msg)?;
             journal.mark_rollouts_applied(
                 &applied
                     .changes
@@ -1531,6 +1588,7 @@ where
                     .map(|change| change.plan.path.clone())
                     .collect::<Vec<_>>(),
             )?;
+            anyhow::ensure!(applied.skipped_locked_rollout_files.is_empty(), "Session changed or locked");
             let sqlite_updates = apply_sqlite_update_for_paths(
                 &sqlite_paths,
                 &target_provider,
@@ -1540,6 +1598,7 @@ where
                 Some(&mut journal),
             )?;
             let mut sqlite_updates = sqlite_updates;
+            guard()?;
             let catalog_repairs = repair_missing_local_thread_catalog_rows(
                 &home,
                 &sqlite_paths,
@@ -1559,8 +1618,16 @@ where
                 &target_provider,
                 Some(&mut journal),
             )?;
+            guard()?;
             let updated_workspace_roots =
                 apply_global_state_update(&home.join(".codex-global-state.json"), &mut journal)?;
+            report_provider_sync_progress(&mut report_progress, ProviderSyncProgressPhase::Verifying,
+                total_rollout_files, total_rollout_files, rewrite_plans.len(), applied.changes.len(), 0);
+            guard()?;
+            journal.verify_applied()?;
+            guard()?;
+            revalidate_provider_sync_target_snapshot(&config_path, explicit_target_provider, &target_snapshot)
+                .map_err(anyhow::Error::msg)?;
             journal.complete()?;
             Ok((sqlite_updates, updated_workspace_roots))
         })();
@@ -1577,7 +1644,7 @@ where
                     scanned_skipped_rollout_files.len()
                         + applied.skipped_locked_rollout_files.len(),
                 );
-                let recovery_errors = journal.rollback();
+                let recovery_errors = journal.rollback_guarded(guard);
                 let remaining_rollouts = journal.remaining_rollouts();
                 let outcomes = journal.outcomes();
                 let remaining_rows = outcomes.iter().map(|out| out.remaining_rows).sum();
@@ -1933,6 +2000,7 @@ fn result(
     sqlite_rows_updated: usize,
 ) -> ProviderSyncResult {
     ProviderSyncResult {
+        space_shortfall: 0,
         status,
         message: message.into(),
         target_provider: target_provider.to_string(),
@@ -4760,6 +4828,45 @@ fn create_backup(
     )
 }
 
+// Recheck the actual queued headers on the home volume after planning.
+// The host budgets the launcher volume, DB transaction growth and import.
+fn rewrite_shortfall(
+    home: &Path,
+    plans: &[BulkSessionRewritePlan],
+    available: u64,
+) -> anyhow::Result<u64> {
+    let mut required = 4096_u64;
+    let mut replacement = 0;
+    for plan in plans {
+        replacement = replacement.max(fs::metadata(&plan.path)?.len());
+        let entry = SessionMetaBackupEntry {
+            path: plan.path.to_string_lossy().into_owned(),
+            original_session_meta_lines: &plan.original_session_meta_lines,
+        };
+        // Pretty-printed metadata, indentation, live and replacement journals.
+        let body = serde_json::to_string_pretty(&entry)?;
+        let bytes = body.len() as u64 + 2 * body.lines().count() as u64 + 1024;
+        required = required.saturating_add(bytes.saturating_mul(3));
+    }
+    for path in provider_sync_db_paths(home) {
+        if path.try_exists()? {
+            required = required.saturating_add(fs::metadata(&path)?.len());
+            let mut wal = path.into_os_string();
+            wal.push("-wal");
+            if Path::new(&wal).try_exists()? {
+                required = required.saturating_add(fs::metadata(wal)?.len());
+            }
+        }
+    }
+    for name in [".codex-global-state.json", ".codex-global-state.json.bak"] {
+        let path = home.join(name);
+        if path.try_exists()? {
+            required = required.saturating_add(fs::metadata(path)?.len().saturating_mul(3));
+        }
+    }
+    Ok(required.saturating_add(replacement).saturating_sub(available))
+}
+
 fn create_bulk_backup(
     home: &Path,
     target_provider: &str,
@@ -5009,6 +5116,7 @@ fn apply_bulk_session_rewrite_plans(
     total_rollout_files: usize,
     scanned_skipped_rollout_files: usize,
     report_progress: &mut dyn FnMut(ProviderSyncProgress),
+    guard: &dyn Fn() -> anyhow::Result<()>,
 ) -> anyhow::Result<AppliedBulkSessionRewrites> {
     let mut applied = AppliedBulkSessionRewrites::default();
     report_provider_sync_progress(
@@ -5021,7 +5129,13 @@ fn apply_bulk_session_rewrite_plans(
         scanned_skipped_rollout_files,
     );
 
+    guard()?;
+    let mut last_check = std::time::Instant::now();
     for (index, plan) in rewrite_plans.iter().enumerate() {
+        if last_check.elapsed() >= std::time::Duration::from_millis(500) {
+            guard()?;
+            last_check = std::time::Instant::now();
+        }
         match rewrite_bulk_session_plan(plan, target_provider) {
             Ok(Some(rewritten_sha256)) => {
                 restore_file_mtime(&plan.path, plan.original_mtime);
@@ -5030,29 +5144,17 @@ fn apply_bulk_session_rewrite_plans(
                     rewritten_sha256,
                 });
             }
-            Ok(None) => applied.skipped_locked_rollout_files.push(plan.path.clone()),
+            Ok(None) => {
+                applied.skipped_locked_rollout_files.push(plan.path.clone());
+                break;
+            }
             Err(error) if is_locked_anyhow_error(&error) => {
                 applied.skipped_locked_rollout_files.push(plan.path.clone());
+                break;
             }
-            Err(error) => {
-                if !applied.changes.is_empty() {
-                    report_provider_sync_progress(
-                        report_progress,
-                        ProviderSyncProgressPhase::RollingBack,
-                        total_rollout_files,
-                        total_rollout_files,
-                        rewrite_plans.len(),
-                        applied.changes.len(),
-                        scanned_skipped_rollout_files + applied.skipped_locked_rollout_files.len(),
-                    );
-                }
-                if let Err(restore_error) = restore_bulk_session_rewrites(&applied.changes) {
-                    return Err(anyhow::anyhow!(
-                        "{error}; rollout rollback failed: {restore_error}"
-                    ));
-                }
-                return Err(error);
-            }
+            // Only the caller's journal may compensate, after rechecking the
+            // desktop. Do not write a second, unguarded rollback here.
+            Err(error) => return Err(error),
         }
         report_bulk_rewrite_progress(
             report_progress,
@@ -5776,7 +5878,7 @@ fn stream_restore_rollout_session_meta_lines<W: Write>(
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-fn sha256_file(path: &Path) -> std::io::Result<String> {
+pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
     sha256_reader(BufReader::new(File::open(path)?))
 }
 
@@ -7784,8 +7886,107 @@ fn now_secs() -> u64 {
 }
 
 #[cfg(test)]
+mod launcher_write_fault_tests {
+    use super::*;
+    use crate::settings::write_fault;
+    use ProviderSyncProgressPhase as Phase;
+    use std::cell::Cell;
+
+    fn exercise(stage: Phase, code: i32, interrupt_rollback: bool) {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let rollout = home.join("sessions/rollout-fault.jsonl");
+        fs::create_dir(home.join("sessions")).unwrap();
+        let source = "{\"type\":\"session_meta\",\"payload\":{\"id\":\"t1\",\"model_provider\":\"openai\"}}\n";
+        fs::write(&rollout, source).unwrap();
+        fs::write(home.join("config.toml"), "model_provider='whale1'\n[model_providers.whale1]\nname='Whale'\n").unwrap();
+        let db = Connection::open(home.join("state_5.sqlite")).unwrap();
+        db.execute_batch("CREATE TABLE threads(id TEXT PRIMARY KEY, model_provider TEXT);
+            INSERT INTO threads VALUES('t1','openai')").unwrap();
+        if stage == Phase::RollingBack {
+            db.execute_batch("CREATE TRIGGER deny BEFORE UPDATE ON threads
+                BEGIN SELECT RAISE(ABORT, 'fixture'); END;").unwrap();
+        }
+
+        let mut armed = false;
+        let rolling_back = Cell::new(false);
+        let restored_row = Cell::new(false);
+        let result = run_provider_sync_with_target_in_home(
+            home.to_path_buf(), Some("whale1"), false, || {},
+            |p| {
+                rolling_back.set(p.phase == Phase::RollingBack);
+                if !armed && p.phase == stage {
+                    // At index time, allow the rollout checkpoint then fail
+                    // the SQLite commit intent while the transaction is open.
+                    write_fault::arm(usize::from(stage == Phase::UpdatingIndexes), code);
+                    armed = true;
+                }
+            },
+            &|| {
+                if interrupt_rollback && rolling_back.get() {
+                    let value: String = db.query_row("SELECT model_provider FROM threads", [], |r| r.get(0))?;
+                    if value == "openai" {
+                        restored_row.set(true);
+                        anyhow::bail!("host closed after row compensation");
+                    }
+                }
+                Ok(())
+            },
+        );
+        assert!(armed && write_fault::fired(), "missed {stage:?} / {code}");
+        assert_ne!(result.status, ProviderSyncStatus::Synced);
+        assert_eq!(restored_row.get(), interrupt_rollback);
+        if stage == Phase::RollingBack || interrupt_rollback {
+            let journal = pending_recovery_journal(home).expect("failed rollback must remain pending");
+            let recovered = recover_provider_sync_from_backup(home, journal.parent().unwrap()).unwrap();
+            assert!(recovered.completed && recovered.remaining_rollout_files == 0);
+        }
+        assert!(pending_recovery_journal(home).is_none());
+        assert_eq!(fs::read_to_string(rollout).unwrap(), source);
+        let provider: String = db.query_row("SELECT model_provider FROM threads", [], |r| r.get(0)).unwrap();
+        assert_eq!(provider, "openai");
+    }
+
+    #[test]
+    fn each_write_stage_survives_denied_locked_full_and_aborted_writes() {
+        for stage in [Phase::BackingUp, Phase::Rewriting, Phase::UpdatingIndexes,
+                      Phase::Verifying, Phase::RollingBack] {
+            // ERROR_ACCESS_DENIED, SHARING_VIOLATION, DISK_FULL, OPERATION_ABORTED.
+            for code in [5, 32, 112, 995] {
+                exercise(stage, code, false);
+            }
+        }
+    }
+
+    #[test]
+    fn failed_complete_then_interrupted_compensation_cannot_hide_pending_state() {
+        exercise(Phase::Verifying, 112, true);
+    }
+}
+
+#[cfg(test)]
 mod safe_database_backup_tests {
     use super::*;
+    #[test]
+    fn insufficient_space_counts_backup_wal_and_largest_replacement_without_writes() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let plan = BulkSessionRewritePlan {
+            path: home.join("rollout.jsonl"),
+            original_sha256: String::new(),
+            original_mtime: None,
+            original_session_meta_lines: vec!["quoted \"metadata\"".into()],
+        };
+        fs::write(&plan.path, [0; 4096]).unwrap();
+        fs::write(home.join("state_5.sqlite"), [0; 8192]).unwrap();
+        fs::write(home.join("state_5.sqlite-wal"), [0; 2048]).unwrap();
+        let plans = [plan];
+        let need = rewrite_shortfall(home, &plans, 0).unwrap();
+        assert!(need > 4096 + 4096 + 8192 + 2048);
+        assert_eq!(rewrite_shortfall(home, &plans, need - 1).unwrap(), 1);
+        assert_eq!(rewrite_shortfall(home, &plans, need).unwrap(), 0);
+        assert!(!home.join("backups_state").exists());
+    }
     #[test]
     fn unreadable_or_corrupt_recovery_metadata_does_not_hide_a_pending_job() {
         let temp = tempfile::tempdir().unwrap();
@@ -8205,6 +8406,7 @@ mod provider_target_snapshot_tests {
                 write_config(&home, "relay-beta", &["relay-beta"]);
             },
             |_| {},
+            &|| Ok(()),
         );
 
         assert_eq!(result.status, ProviderSyncStatus::Skipped);

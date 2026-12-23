@@ -13,6 +13,11 @@ namespace AIWhale {
         public string email {get;set;}
         public string plan {get;set;}
         public string workspace {get;set;}
+        internal static string NormalizeEmail(string value){
+            if(String.IsNullOrWhiteSpace(value) || value.Length>254 ||
+                !Regex.IsMatch(value,@"\A[^\s@\p{Cc}\p{Cf}]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\z"))return "";
+            return value.ToLowerInvariant();
+        }
         static string MaskToken(string value){
             var parts=StringInfo.ParseCombiningCharacters(value);
             if(parts.Length==0)return "";
@@ -20,8 +25,7 @@ namespace AIWhale {
             return value.Substring(0,parts[2])+"****"+value.Substring(parts[parts.Length-2]);
         }
         internal static string MaskEmail(string value){
-            if(String.IsNullOrWhiteSpace(value) || value.Length>254 ||
-                !Regex.IsMatch(value,@"\A[^\s@\p{Cc}\p{Cf}]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\z"))return "";
+            if(NormalizeEmail(value)=="")return "";
             int at=value.IndexOf('@');
             return MaskToken(value.Substring(0,at))+value.Substring(at);
         }

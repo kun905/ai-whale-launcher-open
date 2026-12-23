@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Tomlyn;
@@ -26,6 +25,20 @@ namespace AIWhale {
         public string mode { get; set; }
         public string channel { get; set; }
         public string desktopPath { get; set; }
+        // desktopPath keeps the most recent manually located program even
+        // when another channel is chosen. programPath pins an explicit pick.
+        public string programPath {get;set;}
+        internal string PreferredProgram {
+            get{return programPath??(channel=="local"?desktopPath:null);}
+        }
+        internal void ChooseProgram(StoreApp app){
+            string priorChannel=channel,priorPath=programPath,priorLocal=desktopPath;
+            channel=app.Channel;
+            programPath=app.PathName;
+            if(app.External)desktopPath=app.PathName;
+            try{Save();}
+            catch{channel=priorChannel;programPath=priorPath;desktopPath=priorLocal;throw;}
+        }
         public OfficialSummary defaultSummary {get;set;}
         public List<Profile> profiles { get; set; }
         public Preferences() {
@@ -124,15 +137,6 @@ namespace AIWhale {
         }
         internal string ActiveHome() {
             return mode=="relay"?IO.Data("Relay"):SelectedHome();
-        }
-    }
-
-    internal static class Embedded {
-        internal static byte[] Read(string name) {
-            using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) {
-                if(s==null) throw new InvalidDataException();
-                return Net.Read(s,8*1024*1024);
-            }
         }
     }
 

@@ -77,26 +77,29 @@ namespace AIWhale {
             Modified=info.LastWriteTimeUtc.Ticks;
         }
         // Keep line endings byte for byte. A final partial write is not a complete record.
-        internal static IEnumerable<byte[]> Lines(Stream input,CancellationToken cancel){
+        internal enum LineFault {Empty,Incomplete,TooLong,TooLarge}
+        internal static IEnumerable<byte[]> Lines(Stream input,CancellationToken cancel,
+            Func<LineFault,Exception> fault=null,int maxLine=64*1024*1024){
             var bytes=new byte[65536];
             long total=0;
             using(var part=new MemoryStream()){
                 int read;
                 while((read=input.Read(bytes,0,bytes.Length))!=0){
                     cancel.ThrowIfCancellationRequested();
-                    if((total+=read)>8L*1024*1024*1024)throw new InvalidDataException();
+                    if((total+=read)>8L*1024*1024*1024)throw fault==null?new InvalidDataException():fault(LineFault.TooLarge);
                     int start=0;
                     while(start<read){
                         int lf=Array.IndexOf(bytes,(byte)10,start,read-start);
                         int end=lf<0?read:lf+1;
-                        if(part.Length+end-start>64*1024*1024)throw new InvalidDataException();
+                        if(part.Length+end-start>maxLine)throw fault==null?new InvalidDataException():fault(LineFault.TooLong);
                         part.Write(bytes,start,end-start);start=end;
                         if(lf<0)break;
                         yield return part.ToArray();
                         part.SetLength(0);
                     }
                 }
-                if(total==0 || part.Length!=0)throw new InvalidDataException();
+                if(total==0 || part.Length!=0)
+                    throw fault==null?new InvalidDataException():fault(total==0?LineFault.Empty:LineFault.Incomplete);
             }
         }
         internal IEnumerable<byte[]> Read(string provider,CancellationToken cancel,HistoryShape shape=null){

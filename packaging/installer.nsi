@@ -11,7 +11,11 @@ Unicode true
   !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AIWhaleLauncher"
 !endif
 Name "${NAME}"
-OutFile "..\dist\AI-Whale-Launcher-${VERSION}-windows-x64-setup.exe"
+!ifdef WH_LOCAL_BETA
+  OutFile "..\dist\v${VERSION}\AI-Whale-Launcher-${VERSION}-windows-x64-setup.exe"
+!else
+  OutFile "..\dist\AI-Whale-Launcher-${VERSION}-windows-x64-setup.exe"
+!endif
 InstallDir "$LOCALAPPDATA\Programs\${FOLDER}"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
 RequestExecutionLevel user

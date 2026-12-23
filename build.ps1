@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param([string]$Cache="$env:LOCALAPPDATA/AIWhaleBuild",[switch]$Sign,[switch]$TestOnly)
+param([string]$Cache="$env:LOCALAPPDATA/AIWhaleBuild",[switch]$Sign,[switch]$TestOnly,[switch]$PortableOnly,[switch]$LocalBeta)
+if($PortableOnly -and ($Sign -or $TestOnly)){throw 'Use -PortableOnly by itself.'}
+if($LocalBeta -and ($Sign -or $TestOnly -or $PortableOnly)){throw 'Use -LocalBeta by itself.'}
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 Set-Location $PSScriptRoot
@@ -12,6 +14,7 @@ $version=[regex]::Match($buildInfo,'Version="(\d+\.\d+\.\d+(?:-beta\.\d+)?)"').G
 $numeric=[regex]::Match($buildInfo,'Numeric="(\d+\.\d+\.\d+\.\d+)"').Groups[1].Value
 if(!$numeric){throw 'Missing numeric file version'}
 if(!$version){throw 'version missing'}
+if($LocalBeta -and !$version.Contains('-beta.')){throw '-LocalBeta requires a beta build.'}
 foreach($dir in @('build','build/app','dist',$Cache)){[IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($dir,$PSScriptRoot))|Out-Null}
 function Get-PinnedPackage([string]$Name,[string]$Archive,[string[]]$Urls,[string]$Hash){
     $file=Join-Path $Cache $Archive
@@ -57,14 +60,23 @@ $html=[IO.File]::ReadAllText("$PSScriptRoot/ui/index.html").Replace('__CSS__',[I
 $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/r:System.Security.dll','/r:System.Web.Extensions.dll','/win32manifest:resources\app.manifest','src\Build.cs','src\Common.cs')
 & $csc /target:exe /out:build\WhaleAuth.exe @common src\Helper.cs
 if($LASTEXITCODE){throw 'Credential helper build failed'}
+$updater=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.IO.Compression.dll','/resource:resources\update-public.xml,publicKey','/win32icon:resources\whale.ico','src\Updates.cs','src\UpdateTarget.cs','src\InstalledUpdate.cs','src\PortableUpdate.cs')
+& $csc /target:winexe /out:build\WhaleUpdate.exe @common @updater src\UpdateWorker.cs
+if($LASTEXITCODE){throw 'Update helper build failed'}
 $main=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/r:$fw/netstandard.dll",'/r:build\app\Tomlyn.dll','/r:build\app\Microsoft.Web.WebView2.WinForms.dll','/r:build\app\Microsoft.Web.WebView2.Core.dll','/resource:build\index.html,ui','/resource:build\WhaleAuth.exe,auth','/resource:resources\update-public.xml,publicKey','/win32icon:resources\whale.ico','src\Settings.cs','src\Updates.cs','src\Desktop.cs','src\MainForm.cs','src\Actions.cs','src\Program.cs')
+$main+=@('/resource:build\WhaleUpdate.exe,updater','src\UpdateTarget.cs','src\UpdateHandoff.cs','src\InstalledUpdate.cs')
 $main+=@('/r:System.IO.Compression.dll','/r:System.Xml.Linq.dll','src\Official.cs','src\Catalog.cs','src\Packages.cs')
-$main+=@('src\Setup.cs','src\SignIn.cs','src\CodexAppServer.cs','src\Language.cs','src\CuratedMarket.cs')
+$main+=@('src\Setup.cs','src\SignIn.cs','src\CodexAppServer.cs','src\Language.cs','src\CuratedMarket.cs','src\MarketArchive.cs','src\MarketPages.cs')
 $main+=@('/r:build\app\Newtonsoft.Json.dll','src\History.cs','src\HistoryFile.cs','src\HistoryZstd.cs','src\HistorySources.cs')
 $main+=@('src\ProjectReader.cs','src\ProjectSource.cs','src\ProjectSidebar.cs','src\ProjectSync.cs')
 $main+=@('src\Timeline.cs','src\TimelineStore.cs')
+$main+=@('src\HistoryDiagnostics.cs','src\DiagnosticIndex.cs','src\DiagnosticPages.cs','src\DiagnosticActions.cs')
+$main+=@('src\AnonymousReport.cs','src\MarkdownExport.cs','src\ExportFile.cs')
+$main+=@('src\ProjectPreview.cs','src\PreviewActions.cs')
 $main+=@('src\Discovery.cs','src\Deployment.cs')
+$main+=@('src\Installations.cs','src\ProgramChoices.cs','src\LaunchIdentity.cs','src\AccountUsage.cs','src\RelayAccount.cs')
 $main+=@('src\NativeHistory.cs','src\SharedAuth.cs','src\SharedConfig.cs')
+$main+=@('src\SwitchOperation.cs','src\SwitchProcesses.cs','src\SwitchPreflight.cs')
 $nativeRoot=Join-Path $PSScriptRoot 'native'
 $nativeExe=Join-Path $nativeRoot 'target/release/WhaleHistory.exe'
 & cargo build --manifest-path "$nativeRoot/Cargo.toml" --release --locked --target-dir "$nativeRoot/target"
@@ -75,26 +87,42 @@ $main+=@("/resource:$nativeExe,history")
 & $csc /target:winexe /out:build\app\AIWhaleLauncher.exe @common @main
 if($LASTEXITCODE){throw 'Launcher build failed'}
 if(Test-Path tests\Suite.cs){
-    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs tests\TimelineTests.cs tests\LegacyImportTests.cs tests\SharedHistoryTests.cs tests\SharedAuthTests.cs
+    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main src\PortableUpdate.cs tests\PortableUpdateTests.cs tests\InstalledUpdateTests.cs tests\UpdateTests.cs tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs tests\TimelineTests.cs tests\LegacyImportTests.cs tests\SharedHistoryTests.cs tests\SharedAuthTests.cs tests\DiagnosticTests.cs tests\PreflightTests.cs tests\SwitchTests.cs tests\InstallationTests.cs tests\LaunchTests.cs tests\UsageTests.cs tests\PreviewTests.cs tests\ExportTests.cs tests\ReportTests.cs tests\MarketPageTests.cs tests\MarketSafetyTests.cs
     if($LASTEXITCODE){throw 'Test build failed'}
     & "$bin/Suite.exe"
     if($LASTEXITCODE){throw 'Test failed'}
 }
 if($TestOnly){return}
+function New-WhalePortablePackage([string]$Destination) {
+    [IO.File]::WriteAllText("$bin/portable.txt","AI Whale Launcher $version - Windows x64",$utf8)
+    Copy-Item -LiteralPath 'packaging/只读检查.cmd','packaging/项目路径预览.cmd' -Destination "$bin/" -Force
+    $files='AIWhaleLauncher.exe','WebView2Loader.dll','Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','Tomlyn.dll','Newtonsoft.Json.dll','libzstd.dll','使用说明.txt','只读检查.cmd','项目路径预览.cmd','portable.txt','licenses','LICENSE','NOTICE.md'
+    $exact=@($files|ForEach-Object{Join-Path $bin $_})
+    Compress-Archive -LiteralPath $exact -DestinationPath $Destination -Force
+}
+if($PortableOnly -or $LocalBeta){
+    $output=New-Item -ItemType Directory -Path "dist/v$version" -Force
+    $zip=Join-Path $output "AI-Whale-Launcher-$version-windows-x64-portable.zip"
+    New-WhalePortablePackage $zip
+    Get-FileHash -LiteralPath $zip
+    if($PortableOnly){return}
+}
 $mirrors=@('master.dl.sourceforge.net','netix.dl.sourceforge.net','downloads.sourceforge.net')
 $urls=@($mirrors | ForEach-Object {"https://$_/project/nsis/NSIS%203/3.11/nsis-3.11.zip"})
 Get-PinnedPackage nsis-3.11 nsis.zip $urls C7D27F780DDB6CFFB4730138CD1591E841F4B7EDB155856901CDF5F214394FA1
 $defines=@("/DVERSION=$version","/DNUMERIC=$numeric")
 if($version.Contains('-beta.')){$defines+='/DWH_BETA'}
+if($LocalBeta){$defines+='/DWH_LOCAL_BETA'}
 & "$Cache/nsis-3.11/makensis.exe" /V2 /INPUTCHARSET UTF8 @defines packaging/installer.nsi
 if($LASTEXITCODE){throw 'Installer build failed'}
+if($LocalBeta){
+    Get-FileHash -LiteralPath (Join-Path $output "AI-Whale-Launcher-$version-windows-x64-setup.exe")
+    return
+}
 $prefix="AI-Whale-Launcher-$version-windows-x64"
 $setup="$prefix-setup.exe"
 $portable="$prefix-portable.zip"
-[IO.File]::WriteAllText("$bin/portable.txt","AI Whale Launcher $version - Windows x64",$utf8)
-$files='AIWhaleLauncher.exe','WebView2Loader.dll','Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','Tomlyn.dll','Newtonsoft.Json.dll','libzstd.dll','使用说明.txt','portable.txt','licenses','LICENSE','NOTICE.md'
-$exact=@($files|ForEach-Object{Join-Path $bin $_})
-Compress-Archive -LiteralPath $exact -DestinationPath "dist/$portable" -Force
+New-WhalePortablePackage "dist/$portable"
 $h1=(Get-FileHash "dist/$setup").Hash.ToLower()
 $h2=(Get-FileHash "dist/$portable").Hash.ToLower()
 $manifest=[ordered]@{tag="v$version";setup=$h1;portable=$h2}|ConvertTo-Json -Compress

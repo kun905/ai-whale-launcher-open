@@ -156,6 +156,54 @@ namespace AIWhale {
                 File.AppendAllText(cfg,userEdit,IO.Utf8);
                 Test(apply(false,true).ok && File.ReadAllText(cfg)==plain+userEdit,
                     "restore preserves unrelated config edits made after switching");
+                const string foreign="model_provider='other'\nmodel='foreign-model'\nprofile='other'\n"+
+                    "forced_login_method='api'\nopenai_base_url='https://example.invalid'\n"+
+                    "[model_providers.'other']\nbase_url='https://example.invalid/v1'\n"+
+                    "[model_providers.other.auth]\ncommand='foreign-login'\n"+
+                    "[projects.'D:\\Demo']\ntrust_level='trusted'\n[analytics]\nenabled=false\n";
+                var original=IO.Utf8.GetBytes(foreign);
+                File.WriteAllBytes(cfg,original);
+                Func<bool,NativeHistoryReport> force=relay=>SharedConfig.Apply(relay,false,()=>{},null,stop,true);
+                Test(new Provider(home).State()=="external" && Denied(()=>apply(true,false)) &&
+                    File.ReadAllBytes(cfg).SequenceEqual(original),"read and import do not take over a foreign provider");
+                Test(force(true).ok && new Provider(home).State()=="relay" &&
+                    IO.Unprotect(SharedConfig.ArchiveFor(home,original)).SequenceEqual(original),
+                    "launch backs up the exact foreign config and replaces the route");
+                var managed=File.ReadAllText(cfg);
+                Test(managed.Contains(Provider.Block(Provider.SharedId)) && !managed.Contains("example.invalid") &&
+                    !managed.Contains("foreign-") && !managed.Contains("profile=") && managed.Contains("trust_level") &&
+                    managed.Contains("enabled=false"),"only the selected provider remains and project settings survive");
+                verify(Provider.SharedId,true);
+                Test(force(true).ok && File.ReadAllText(cfg)==managed,"relaunch produces identical config");
+                File.WriteAllText(cfg,foreign.Replace("other",Provider.SharedId),IO.Utf8);
+                Test(force(true).ok && File.ReadAllText(cfg)==managed,"relaunch replaces even a conflicting provider with the same name");
+                File.WriteAllBytes(cfg,original);
+                Test(force(false).ok && new Provider(home).State()=="direct" && !File.ReadAllText(cfg).Contains("example.invalid"),
+                    "official launch also overwrites third party configuration");
+                verify("openai",true);
+                var malformed=IO.Utf8.GetBytes("model_provider = [");
+                File.WriteAllBytes(cfg,malformed);
+                Test(force(true).ok && IO.Unprotect(SharedConfig.ArchiveFor(home,malformed)).SequenceEqual(malformed) &&
+                    File.ReadAllText(cfg)==Provider.EnableShared(""),"malformed TOML archived before starting fresh");
+                Test(Provider.LaunchBase(new byte[]{0xff})=="" &&
+                    Provider.LaunchBase(IO.Utf8.GetBytes("model_providers={other={name='x'}}\n\"model_provider\"='other'\n")).Trim()=="" &&
+                    Denied(()=>Provider.LaunchBase(IO.Utf8.GetBytes("sqlite_home='other'\n"))),
+                    "invalid UTF-8 and inline routes handled without crossing storage directories");
+                File.WriteAllBytes(cfg,original);
+                interrupted=false;
+                try{
+                    SharedConfig.Apply(true,false,()=>{
+                        if(new Provider(home).State()=="relay"){
+                            interrupted=true;
+                            throw new OperationCanceledException();
+                        }
+                    },null,stop,true);
+                }catch(OperationCanceledException){if(!interrupted)throw;}
+                Test(interrupted && SharedConfig.Pending(home) && File.ReadAllBytes(cfg).SequenceEqual(original),
+                    "interruption rolls back exact foreign bytes");
+                Test(apply(false,true).ok && !SharedConfig.Pending(home) && new Provider(home).State()=="direct" &&
+                    !File.Exists(Path.Combine(home,"auth.json")),"official recovery after interrupted takeover leaves auth alone");
+                verify("openai",true);
             }finally{
                 HistorySources.DefaultRoots=roots;
                 Environment.SetEnvironmentVariable("CODEX_SQLITE_HOME",dbRoot);

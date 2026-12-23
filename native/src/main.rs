@@ -6,6 +6,7 @@ extern crate self as codex_plus_core;
 mod backup;
 mod offsets;
 mod codex_sqlite;
+mod progress;
 #[allow(dead_code)]
 mod provider_sync;
 mod retention_state;
@@ -18,10 +19,7 @@ mod watcher;
 mod windows_integration;
 
 use anyhow::{Context, ensure};
-use provider_sync::{
-    ProviderSyncStatus, pending_recovery_journal, recover_provider_sync_from_backup,
-    run_provider_sync_with_target,
-};
+use provider_sync::{ProviderSyncStatus, pending_recovery_journal};
 use serde::Serialize;
 use std::{ffi::OsString, fs, path::Path, process::ExitCode};
 
@@ -54,7 +52,11 @@ struct Summary {
     pending: bool,
     backup: bool,
     encrypted: bool,
+    #[serde(skip_serializing_if = "is_zero")]
+    shortfall: u64,
 }
+
+fn is_zero(bytes: &u64) -> bool { *bytes == 0 }
 
 impl Summary {
     fn fail(code: &'static str) -> Self {
@@ -144,6 +146,12 @@ fn run(args: &[OsString]) -> anyhow::Result<Summary> {
     let [verb, directory, rest @ ..] = args else { anyhow::bail!("arguments") };
     let verb = verb.to_str().context("verb")?;
     let home = Path::new(directory);
+    let (verb, enabled) = match verb {
+        "sync-progress" => ("sync", true),
+        "recover-progress" => ("recover", true),
+        other => (other, false),
+    };
+    let progress = progress::LauncherProgress { enabled, ..Default::default() };
     let provider = match (verb, rest) {
         ("sync", [name]) => name.to_str().context("provider")?,
         ("status" | "recover", []) => "",
@@ -160,7 +168,11 @@ fn run(args: &[OsString]) -> anyhow::Result<Summary> {
             let owned = fs::read(backup.join("metadata.json")).ok()
                 .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
                 .is_some_and(|v| v["aiWhaleHistory"].as_bool() == Some(true));
-            let recovered = owned && recover_provider_sync_from_backup(home, backup)
+            if owned {
+                progress.event("recover", 0, 0);
+            }
+            let recovered = owned && progress.check().is_ok()
+                && provider_sync::recover_with_guard(home, backup, &|| progress.check())
                 .is_ok_and(|r| r.completed && r.remaining_rollout_files == 0);
             summary.pending = pending_recovery_journal(home).is_some();
             if recovered && !summary.pending {
@@ -171,13 +183,22 @@ fn run(args: &[OsString]) -> anyhow::Result<Summary> {
         return Ok(summary);
     }
     if verb != "sync" {
+        // Do not let a second manager's live (or indeterminate) owner reach
+        // the host's configuration commit. Acquisition still checks again.
+        use provider_sync::ProviderSyncLockState::{Held, Indeterminate};
+        if matches!(provider_sync::inspect_provider_sync_lock(Some(home)), Held { .. } | Indeterminate) {
+            return Ok(Summary::fail("busy"));
+        }
         summary.ok = true;
         summary.code = "ready";
         return Ok(summary);
     }
 
     check_config(home, provider)?;
-    let result = run_provider_sync_with_target(Some(home), Some(provider));
+    if progress.check().is_err() {
+        return Ok(Summary::fail("guard"));
+    }
+    let result = provider_sync::run_guarded_sync(home, provider, &progress);
     summary.pending = pending_recovery_journal(home).is_some();
     summary.scanned = result.repair_audit.scanned_rollout_files;
     summary.changed = result.changed_session_files;
@@ -187,9 +208,12 @@ fn run(args: &[OsString]) -> anyhow::Result<Summary> {
     summary.missing = result.repair_audit.catalog_only_without_recovery_source;
     summary.backup = result.backup_dir.is_some();
     summary.encrypted = result.encrypted_content_warning.is_some();
+    summary.shortfall = result.space_shortfall;
     summary.code = match result.status {
         _ if summary.pending => "pending",
-        ProviderSyncStatus::Synced if summary.locked != 0 => "busy",
+        _ if progress.stopped.get() => "guard",
+        _ if summary.shortfall > 0 => "space",
+        _ if summary.locked != 0 => "busy",
         ProviderSyncStatus::Synced => "synced",
         ProviderSyncStatus::Skipped if result.message.starts_with("Provider sync lock exists") => "busy",
         ProviderSyncStatus::Skipped => "skipped",

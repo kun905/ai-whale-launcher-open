@@ -35,6 +35,13 @@ namespace AIWhale {
             Test(picked!=null && picked.External && picked.Channel=="local" && picked.Version.StartsWith("26."),
                 "real alternate desktop recognized with bundled version instead of Chromium");
             picked.CheckReady();
+            var scan=Installations.Scan(StoreApp.FindPackage,Packages.Managed,true,picked.PathName,"local",picked.PathName);
+            Test(scan.Items.Any(i=>i.Valid && i.Channel=="msix" && Packages.SameDesktop(i.App,pkg)) &&
+                scan.Active!=null && scan.Active.Preferred && Packages.SameDesktop(scan.Active.App,picked),
+                "real registered and alternate installations coexist and respect the chosen desktop");
+            var choices=new ProgramChoices(scan.Items,scan.Active,"local",picked.PathName);
+            Test(choices.Active==scan.Active && !IO.Serialize(choices.View()).Contains(":\\"),
+                "real dual desktop choice keeps private directories outside the message bridge");
             Test(Packages.SameDesktop(picked,Packages.FindLocal(picked.PathName,pkg)),"favorite desktop is restored");
             var prefs=new Preferences{channel="local",desktopPath=picked.PathName};prefs.Save();
             Test(Preferences.Load().desktopPath==picked.PathName && Preferences.Load().channel=="local","manual desktop selection persists");

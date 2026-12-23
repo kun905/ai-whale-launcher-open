@@ -14,73 +14,96 @@ namespace AIWhale {
         SharedAuth.Snapshot identities=new SharedAuth.Snapshot();
         NativeHistoryReport nativeReport;
         string SelectedId {get{return prefs.nativeSelection??"";}}
+        string officialIssue="";
+        SharedAuth.Expected historyLogin;
+        RelaySelection historyDevice;
+        void ResetOfficial(string reason=""){
+            officialAttempt++;
+            signedHome=null;
+            identities=new SharedAuth.Snapshot();
+            officialIssue=reason;
+            historyLogin=null;
+        }
         void SelectOfficial(string id){
-            if(id!="" && !identities.profiles.Any(p=>p.id==id))throw new Notice("请重新选择本机官方账号。");
+            if(id==null || id!="" && identities.ExpectedFor(id)==null)
+                throw new Notice("请重新选择本机官方账号。");
             var previous=prefs.nativeSelection;
             prefs.nativeSelection=id;
             try{prefs.Save();}catch{prefs.nativeSelection=previous;throw;}
-            signedHome=null;
+            // This is a preference only. Do not ask the CLI to switch or
+            // replace the currently confirmed account on a single click.
         }
         bool Verified {
-            get{return prefs.mode=="direct" && signedHome!=null &&
-                (SelectedId==""?identities.current!=null:identities.profiles.Any(p=>p.id==SelectedId));}
+            get{return prefs.mode=="direct" && signedHome!=null && identities.ExpectedFor(SelectedId)!=null;}
         }
         async Task CheckOfficial(){
-            var request=++officialAttempt;
-            signedHome=null;
+            ResetOfficial();
+            var request=officialAttempt;
             if(prefs.mode!="direct" || !Ready)return;
             var target=desktop;
+            var stamp=visibleStamp;
             try{
                 var home=SharedConfig.Home(false);
-                if(!Directory.Exists(home) || SharedConfig.Pending(home) || new Provider(home).State()=="external")return;
+                if(!Directory.Exists(home)){officialIssue="本机尚未登录官方账号。";return;}
+                if(SharedConfig.Pending(home)){officialIssue="请先还原设置，再核对账号。";return;}
+                if(new Provider(home).State()=="external"){
+                    officialIssue="启动时将覆盖旧通道，再核对官方登录。";return;
+                }
                 var snapshot=await Task.Run(()=>{
                     Packages.RequireTrusted(target);
+                    if(target.Stamp()!=stamp)throw new Notice("程序已更新，请重新检测。");
                     return SharedAuth.List(target.CLI,home,System.Threading.CancellationToken.None);
                 });
                 if(IsDisposed || request!=officialAttempt || prefs.mode!="direct" || desktop!=target)return;
+                if(home!=SharedConfig.Home(false) || target.Stamp()!=stamp){
+                    officialIssue="程序或数据目录已变化，请重新检测。";return;
+                }
                 identities=snapshot;
                 signedHome=home;
-            }catch(Exception){if(request==officialAttempt)identities=new SharedAuth.Snapshot();}
-            Render();
+                if(snapshot.current==null)officialIssue="本机尚未确认官方登录。";
+            }catch(Exception){
+                if(request==officialAttempt)ResetOfficial("无法核对官方账号或工作区，请重新检测。");
+            }finally{if(!IsDisposed && request==officialAttempt)Render();}
         }
-        async Task AuthorizeOfficial(string title){
+        async Task<SharedAuth.Expected> AuthorizeOfficial(string title){
             StoreApp.RequireClosed();
             if(!Ready || prefs.mode!="direct")throw new Notice("请先选择官方账号。");
+            var target=desktop;
             string home=SharedConfig.Home(true);
             if(SharedConfig.Pending(home))throw new Notice("请先在「对话与项目」还原设置。");
             Provider.SharedPlain(IO.Utf8.GetString(new Provider(home).Read()));
             using(var stop=new System.Threading.CancellationTokenSource()){
                 officialLogin=stop;
                 authTitle=String.IsNullOrWhiteSpace(title)?"ChatGPT":title;
+                ResetOfficial("正在等待浏览器授权。");
                 Render();
                 try{
                     var selected=await Task.Run(()=>{
-                        Packages.RequireTrusted(desktop);
-                        return SharedAuth.Login(desktop.CLI,home,title,stop.Token);
+                        Packages.RequireTrusted(target);
+                        if(target.Stamp()!=visibleStamp)throw new Notice("程序已更新，请重新检测。");
+                        return SharedAuth.LoginVerified(target.CLI,home,title,stop.Token);
                     });
                     stop.Token.ThrowIfCancellationRequested();
                     await CheckOfficial();
-                    if(!String.IsNullOrEmpty(selected) && !identities.profiles.Any(p=>p.id==selected))
-                        throw new Notice("未能确认新登录的官方账号，请在 Codex 中核对。");
-                    SelectOfficial(selected??"");
-                    signedHome=home;
+                    stop.Token.ThrowIfCancellationRequested();
+                    LaunchIdentity.RequireActive(identities,selected,false);
+                    SelectOfficial(identities.supportsSwitching?selected.Id:"");
                     Tip("官方授权已完成。");
+                    return selected;
+                }catch{
+                    ResetOfficial("授权未确认，请重新核对本机登录。");
+                    throw;
                 }finally{authTitle="";officialLogin=null;Render();}
             }
         }
-        async Task CheckRelay(){
-            var selected=account==null?0:account.group_id;
-            if(!Group.IsTier(selected) || !hasSession)throw new Notice("请先登录 AI Whale 并选择本机分组。");
-            await Fetch();
-            if(account==null || account.group_id!=selected || !account.enabled)
-                throw new Notice("本机分组或授权已变化，请核对后再启动。");
-            Group group=(account.groups??new Group[0]).FirstOrDefault(x=>x.id==selected);
-            if(group==null || (!group.subscription && account.balance<=0))throw new Notice("该分组或余额不可用，请检查账号。");
-            await Task.Run(()=>{Net.Credential();});
-        }
+
         async Task ShowConversations(){
             var target=desktop;
             var home=SharedConfig.Home(false);
+            bool relay=prefs.mode=="relay";
+            var selected=relay?null:identities.ExpectedFor(SelectedId);
+            var device=relay?new RelaySelection(account,accountStamp):null;
+            if(!relay)LaunchIdentity.RequireSelection(identities,SelectedId,selected,true);
             if(SharedConfig.Pending(home))throw new Notice("请先在「对话与项目」还原设置。");
             var current=new Provider(home).State();
             if(current=="external")throw new Notice("当前通道由其他配置管理，已保留原设置。");
@@ -96,71 +119,175 @@ namespace AIWhale {
                     });
                     stop.Token.ThrowIfCancellationRequested();
                     historyOwner=home;
+                    historyLogin=selected;
+                    historyDevice=device;
                     historyChoices=list;
                     Send("history-list",list.Select(x=>new{x.id,x.title,x.date}).ToArray());
                 }finally{historyProgress="";historyTask=null;}
             }
         }
+        SwitchStep switching;
+        SwitchOperation activeSwitch;
+
+        void StopHistory(){
+            if(historyTask==null)return;
+            if(activeSwitch!=null && !activeSwitch.RequestStop()){
+                Tip("正在写入或校验，请等待完成。");
+                return;
+            }
+            historyTask.Cancel();
+            if(officialLogin!=null)officialLogin.Cancel();
+            historyProgress="正在安全停止…";Render();
+        }
         async Task ApplyChannel(string action,LocalConversation choice=null){
             var target=desktop;
-            var relay=prefs.mode=="relay";
-            var restore=action=="shared-restore";
-            var home=SharedConfig.Home(false);
-            StoreApp.RequireClosed();
-            if(!restore){
-                if(!Ready)throw new Notice("请先安装 Codex。");
-                await Task.Run(()=>Packages.RequireTrusted(target));
-                if(SharedConfig.Pending(home))throw new Notice("请先在「对话与项目」还原设置。");
-                Provider.SharedPlain(IO.Utf8.GetString(new Provider(home).Read()));
-                if(relay)await CheckRelay();
-                else{
-                    if(!Verified)await CheckOfficial();
-                    if(!Verified && SelectedId!="")throw new Notice("所选官方账号已不可用，请重新选择或登录。");
-                    if(!Verified)await AuthorizeOfficial("");
-                    if(!Verified)throw new Notice("请完成官方登录后重试。");
-                }
-            }
-            if(choice!=null && (historyOwner!=home || !HistorySync.ValidId(choice.id)))throw new Notice("请重新选择本机对话。");
+            bool relay=prefs.mode=="relay",restore=action=="shared-restore",importing=action=="history-import";
+            bool replaceRoute=action=="launch" || action=="history-now";
+            var route=relay && !restore?"AI Whale":"官方";
+            string id=SelectedId;
+            var expected=choice!=null?historyLogin:identities.ExpectedFor(id);
+            RelaySelection device=choice!=null?historyDevice:null;
             using(var stop=new System.Threading.CancellationTokenSource()){
-                historyTask=stop;
-                historyProgress="正在核对本机配置并备份…";
-                Render();
-                IProgress<string> progress=new Progress<string>(msg=>{
-                    if(!IsDisposed && historyTask==stop && !stop.IsCancellationRequested){historyProgress=msg;Render();}
+                var sink=new Progress<SwitchStep>(step=>{
+                    if(IsDisposed || historyTask!=stop || stop.IsCancellationRequested || officialLogin!=null)return;
+                    switching=step;historyProgress=step.Heading;
+                    Send("switch-progress",new{historyProgress,switching});
                 });
+                var op=new SwitchOperation(sink,importing);
+                if(importing)op.Profiles=prefs.profiles.Select(profile=>profile.id).ToArray();
+                activeSwitch=op;
+                historyTask=stop;
+                switching=new SwitchStep{phase="preflight",detail="",canCancel=true,message=""};
+                historyProgress="正在检查 Codex 进程和所选通道";
+                historyResult=null;nativeReport=null;
+                Render();
                 try{
-                    Action guard=()=>{StoreApp.RequireClosed();if(!restore && target.Stamp()!=visibleStamp)throw new Notice("桌面端已更新，请重新检测。");};
-                    nativeReport=null;
-                    historyResult=null;
-                    historyOwner=home;
-                    nativeReport=await Task.Run(()=>SharedConfig.Apply(relay,restore,guard,progress,stop.Token));
-                    provider=Provider.LegacyState();
-                    if(restore){
-                        prefs.mode="direct";prefs.Save();
-                        if(Ready)await CheckOfficial();
-                        Tip("已还原官方通道，保留本机对话和项目。");
-                        return;
+                    var home=SharedConfig.Home(false);
+                    string stamp=visibleStamp;
+                    Action guard=()=>{
+                        SwitchProcesses.RequireIdle();
+                        if(home!=SharedConfig.Home(false))throw new Notice("Codex 目录已改变，请重新检查。");
+                        if(!restore && target.Stamp()!=stamp)throw new Notice("桌面端已更新，请重新检测。");
+                    };
+                    guard();
+                    if(choice!=null && (historyOwner!=home || !HistorySync.ValidId(choice.id)))
+                        throw new Notice("请重新选择本机对话。");
+                    if(!restore){
+                        if(!Ready)throw new Notice("请先安装 Codex。");
+                        if(SharedConfig.Pending(home))throw new Notice("请先在「对话与项目」还原设置。");
+                        await Task.Run(()=>Packages.RequireTrusted(target));
+                        stop.Token.ThrowIfCancellationRequested();
+                        if(relay){
+                            if(choice==null)device=new RelaySelection(account,accountStamp);
+                            if(device==null)throw new Notice("请重新选择要打开的对话。");
+                            await CheckRelay(device,true);
+                        }else if(expected!=null){
+                            if(home!=signedHome)throw new Notice("数据目录已变化，请重新核对登录。");
+                            op.Report("preflight","正在核对待选账号和工作区");
+                            await CheckOfficial();
+                            LaunchIdentity.RequireSelection(identities,id,expected,choice!=null);
+                        }else if(importing || choice!=null || id!=""){
+                            throw new Notice("未能确认所选官方账号，请重新选择本机登录。");
+                        }
                     }
                     stop.Token.ThrowIfCancellationRequested();
-                    guard();
-                    if(!relay){
-                        var id=SelectedId;
-                        await Task.Run(()=>SharedAuth.Select(target.CLI,home,id,stop.Token));
-                        await CheckOfficial();
-                        if(!Verified || id!="" && identities.activeId!=id)throw new Notice("无法确认所选账号，已停止启动。");
-                    }
-                    if(action=="history-import"){
-                        historyResult=await Task.Run(()=>HistorySync.ImportLegacy(prefs,target.CLI,progress.Report,stop.Token,guard));
-                        Tip(historyResult.summary);
-                    }else if(action=="launch"){
-                        if(choice!=null)await Task.Run(()=>HistorySync.VerifySelection(choice,home,relay,target.CLI));
-                        guard();
+                    historyOwner=home;
+                    nativeReport=await Task.Run(()=>SharedConfig.Apply(relay,restore,guard,op,stop.Token,replaceRoute));
+                    provider=Provider.LegacyState();
+                    string message;
+                    bool partial=false;
+                    if(restore){
+                        prefs.mode="direct";prefs.Save();usage.Reset();
+                        if(Ready)await CheckOfficial();
+                        message="已还原官方通道，保留本机对话和项目。";
+                    }else{
                         stop.Token.ThrowIfCancellationRequested();
-                        if(new Provider(home).State()!=(relay?"relay":"direct"))throw new Notice("提供商已变化，请重新切换。");
-                        await Task.Run(()=>target.Start(home,choice==null?null:choice.id));
-                        Tip(nativeReport.missing>0?"已启动，部分记录缺少本地文件，详见「对话与项目」。":nativeReport.encrypted?"已启动。部分加密上下文可能需要切回原账号续聊。":"已通过"+(relay?" AI Whale ":"官方账号")+"启动 Codex。");
-                    }else Tip("已应用所选通道，直接打开 Codex 也会使用它。");
-                }finally{historyProgress="";historyTask=null;}
+                        Action checkApplied=()=>{
+                            guard();
+                            if(new Provider(home).State()!=(relay?"relay":"direct"))
+                                throw new Notice("通道已变化，请重新切换。");
+                        };
+                        checkApplied();
+                        if(!relay){
+                            op.Report("verify","正在核对官方账号");
+                            await CheckOfficial();
+                            stop.Token.ThrowIfCancellationRequested();
+                            if(expected==null){
+                                if(signedHome==null)throw new Notice("无法读取官方登录，请在 Codex 中核对后重试。");
+                                expected=identities.ExpectedFor(id);
+                                if(expected==null){
+                                    historyProgress="";Render();
+                                    expected=await AuthorizeOfficial("");
+                                    id=SelectedId;
+                                }
+                            }
+                            LaunchIdentity.RequireSelection(identities,id,expected,choice!=null);
+                            checkApplied();
+                            op.BeginWrite(stop.Token);
+                            op.Report("verify","正在应用并核对官方登录");
+                            ResetOfficial("正在核对实际登录。");
+                            await Task.Run(()=>SharedAuth.Select(target.CLI,home,id,expected,stop.Token,()=>{
+                                op.SafePoint();
+                                op.Report("verify","正在等待浏览器授权");
+                            }));
+                            await CheckOfficial();
+                            LaunchIdentity.RequireActive(identities,expected,choice!=null);
+                            op.SafePoint();
+                        }else{
+                            op.Report("verify","正在核对当前设备和计费分组");
+                            await CheckRelay(device,false);
+                        }
+                        stop.Token.ThrowIfCancellationRequested();
+                        checkApplied();
+                        if(importing){
+                            op.Report("import","正在核对旧版记录和剩余空间");
+                            historyResult=await Task.Run(()=>{
+                                op.Plan.RecheckImportSources(stop.Token);
+                                return HistorySync.ImportLegacy(prefs,target.CLI,msg=>op.Report("import",msg),stop.Token,checkApplied);
+                            });
+                            message=historyResult.summary;
+                            partial=historyResult.warnings>0;
+                        }else if(action=="launch"){
+                            if(choice!=null){
+                                op.Report("verify","正在核对所选对话");
+                                await Task.Run(()=>HistorySync.VerifySelection(choice,home,relay,target.CLI));
+                                if(!relay){
+                                    await CheckOfficial();
+                                    LaunchIdentity.RequireActive(identities,expected,true);
+                                }
+                            }
+                            if(relay)device.CheckSession(SessionStamp());
+                            checkApplied();
+                            op.BeginWrite(stop.Token);
+                            op.Report("launch","正在通过"+route+"通道打开 Codex");
+                            await Task.Run(()=>target.Start(home,choice==null?null:choice.id));
+                            message="已通过"+route+"通道启动 Codex。";
+                        }else message="已应用"+route+"通道，直接打开 Codex 也会使用它。";
+                    }
+                    if(nativeReport.missing>0)message+="部分记录缺少本地文件，详见「对话与项目」。";
+                    else if(nativeReport.encrypted)message+="部分加密上下文可能需要切回原账号续聊。";
+                    switching=op.Result(partial?"partial":"done",message);
+                    Tip(message);
+                }catch(Exception error){
+                    bool cancelled=error is OperationCanceledException;
+                    if(!relay && op.Applied && signedHome==null)ResetOfficial("实际登录未确认，请重新核对。");
+                    var notice=error as Notice;
+                    string message=notice!=null?notice.Message:cancelled?"已停止后续操作。":
+                        error is UnauthorizedAccessException?"没有写入权限，请检查目录权限。":
+                        error is IOException?"读写失败，请检查文件占用和磁盘空间。":"请检查网络、目录权限和应用状态。";
+                    string phase=cancelled?"cancelled":"failed";
+                    if(op.Applied){
+                        phase="partial";
+                        message=route+"通道已应用。"+(importing?"已导入的记录会保留。":"")+message;
+                    }else if(op.StartedWrite){
+                        phase=restore?"failed":"partial";
+                        message=(restore?"恢复未完成。":"切换中断，请先还原设置。")+message;
+                    }else if(cancelled)message="已取消，原通道未更改。";
+                    switching=op.Result(phase,message);
+                    Tip(message);
+                }finally{
+                    activeSwitch=null;historyProgress="";historyTask=null;
+                }
             }
         }
         async void Receive(object sender,CoreWebView2WebMessageReceivedEventArgs args){
@@ -173,20 +300,61 @@ namespace AIWhale {
             }catch{return;}
             bool owns=false;
             try{
+                if(updateTask!=null){
+                    if(r.action=="cancel" && launcherUpdate!=null && launcherUpdate.cancellable)updateTask.Cancel();
+                    return;
+                }
+                if(r.action!=null && r.action.StartsWith("preview-",StringComparison.Ordinal)){
+                    if(!diagnosticOpen && !diagnosticOnly)await PreviewAction(r);
+                    return;
+                }
+                if(previewOnly){
+                    if(!initialized && r.action=="ready"){
+                        initialized=true;
+                        Send("preview-only",new{});
+                    }
+                    return;
+                }
+                if(previewOpen)return;
+                if(r.action!=null && r.action.StartsWith("diag-",StringComparison.Ordinal)){
+                    await DiagnosticAction(r);
+                    return;
+                }
+                if(diagnosticOnly){
+                    if(!initialized && r.action=="ready"){
+                        initialized=true;
+                        Send("diagnostic-only",new{});
+                    }
+                    return;
+                }
+                if(diagnosticOpen)return;
                 switch(r.action){
                     case "ready":
                         if(initialized)return;
                         initialized=true;busy=true;owns=true;Render();periodic.Start();refresh.Start();
+                        bool checkedRecovery=false;
+                        try{
+                            checkedRecovery=!await Task.Run(()=>SharedConfig.CheckRecovery());
+                            if(!checkedRecovery)
+                                switching=new SwitchStep{phase="partial",message="上次切换中断，请退出 Codex 后还原设置。"};
+                        }catch{
+                            switching=new SwitchStep{phase="failed",message="未能核对恢复记录，请检查本机目录和备份权限。"};
+                        }
                         var startupCheck=Check(false);
                         await Probe(true,null);
-                        await ResumeAccount();
+                        if(checkedRecovery || prefs.mode=="relay")await ResumeAccount();
                         busy=false;owns=false;Render();
                         await startupCheck;
                         return;
                     case "theme":prefs.dark=!prefs.dark;prefs.Save();Render();return;
                     case "history-dismiss":historyChoices=null;return;
+                    case "view-home":
+                        if(initialized && !busy)System.Windows.Forms.MessageBox.Show(this,SharedConfig.Home(false)+
+                            "\r\n\r\n原版 Codex 和启动器使用同一目录时，才能看到相同的本机记录。若路径不同，请核对 CODEX_HOME。此路径包含私人信息，请勿发送给他人。",
+                            "正在使用的 Codex 目录");
+                        return;
                     case "cancel":
-                        if(historyTask!=null){historyTask.Cancel();historyProgress="正在安全停止…";Render();}
+                        StopHistory();
                         if(pairing!=null)pairing.Cancel();
                         if(officialLogin!=null){officialAttempt++;officialLogin.Cancel();}
                         if(packageTask!=null && packageProgress!=null && packageProgress.cancellable)packageTask.Cancel();
@@ -198,11 +366,14 @@ namespace AIWhale {
                     case "source":StoreApp.OpenURL(Build.Source);return;
                 }
                 if(busy || !initialized)return;
+                if(r.action=="refresh"){if(Ready)await RefreshUsage(true);return;}
                 var choices=historyChoices;
                 historyChoices=null;
                 busy=true;owns=true;Render();
                 if(r.action=="detect"){await Recheck();return;}
                 if(r.action=="locate"){await SelectDesktop(r.value);return;}
+                if(r.action=="installation-path"){ShowInstallation(r.value);return;}
+                if(r.action=="choose-installation"){await ChooseInstallation(programs.Find(r.value));return;}
                 if(r.action=="install"){await InstallDesktop(r.value);return;}
                 if(r.action=="channel"){
                     if(r.value!="msix" && r.value!="portable" && r.value!="local")return;
@@ -217,20 +388,24 @@ namespace AIWhale {
                     if(!Ready)return;
                     if(desktop.Stamp()!=visibleStamp){await Recheck();return;}
                 }
+                RequireRelayAction(r);
                 switch(r.action){
-                    case "devices":StoreApp.OpenURL(Net.Site+"/launcher");return;
-                    case "recharge":StoreApp.OpenURL(Net.Site+"/purchase");lastUpdate=DateTime.MinValue;return;
+                    case "devices":case "limits":case "recharge":
+                        if(prefs.mode!="relay")return;
+                        StoreApp.OpenURL(Net.Site+(r.action=="devices"?"/launcher":r.action=="limits"?"/keys":"/purchase"));
+                        usage.ReturnFromWebsite();return;
                     case "mode":
                         historyResult=null;historyChoices=null;
                         if(r.value!="relay" && r.value!="direct")return;
+                        if(prefs.mode!=r.value)usage.Reset();
                         prefs.mode=r.value;prefs.Save();
-                        if(prefs.mode=="relay" && hasSession)await Fetch();
+                        if(prefs.mode=="relay"){ResetOfficial();StartUsageRefresh();}
                         if(prefs.mode=="direct")await CheckOfficial();
                         break;
                     case "select":
                         if(prefs.mode!="direct")return;
                         SelectOfficial(r.value);
-                        await CheckOfficial();break;
+                        break;
                     case "add":case "official":await AuthorizeOfficial(r.value??"");break;
                     case "rename":case "remove":
                         if(prefs.mode!="direct" || r.value==null || r.value.Length<32)return;
@@ -244,20 +419,11 @@ namespace AIWhale {
                     case "login":case "login-browser":
                         if(prefs.mode=="relay")await Login(r.action=="login-browser");
                         break;
-                    case "refresh":await Fetch();Tip("账户数据已刷新。");break;
-                    case "logout":
-                        try {await Task.Run(()=>Net.Call<object>("logout",null,IO.ReadSession()));}
-                        catch(Notice ex){if(ex.Status!=401)throw;}
-                        File.Delete(IO.SessionFile);account=null;
-                        Tip("本机授权已撤销。");
-                        break;
+                    case "logout":await LogoutRelay();break;
                     case "group":
                         long gid;
-                        if(!long.TryParse(r.value,out gid) || !Group.IsTier(gid) || account==null || account.groups==null ||
-                            !account.groups.Any(g=>g.id==gid))throw new Notice("请重新选择可用分组。");
-                        await Task.Run(()=>Net.Call<object>("group",new {group_id=gid},IO.ReadSession()));
-                        await Fetch();
-                        if(account.group_id!=gid)throw new Notice("分组已变动，请核对最新结果。");
+                        if(!long.TryParse(r.value,out gid))throw new Notice("请重新选择可用分组。");
+                        await Fetch(gid);
                         Tip("本机已换组，从下一次请求开始按新分组计费。");break;
                     case "history-list":await ShowConversations();break;
                     case "launch":case "history-import":case "history-now":
@@ -272,12 +438,7 @@ namespace AIWhale {
                     case "repair-catalog":
                         await RunTool(r);break;
                     case "download":
-                        string tag=latest;
-                        if(String.IsNullOrEmpty(tag))break;
-                        Tip("正在下载并验证签名和文件完整性…");
-                        var dir=await Task.Run(()=>Updates.Download(tag,Updates.IsPortable));
-                        Process.Start(new ProcessStartInfo(dir){UseShellExecute=true});
-                        Tip("下载已验证。请退出启动器，再打开新版安装包或解压便携版。");
+                        if(!checking && !String.IsNullOrEmpty(latest))await UpdateLauncher(latest);
                         break;
                 }
             }
@@ -285,6 +446,42 @@ namespace AIWhale {
             catch(Notice ex){Tip(ex.Message);}
             catch(Exception){Tip("操作未完成，请检查网络、目录权限和应用状态。");}
             finally {if(owns){busy=false;Render();}}
+        }
+        async Task UpdateLauncher(string tag){
+            bool portable=Updates.IsPortable;
+            string exe=System.Windows.Forms.Application.ExecutablePath;
+            using(var stop=new System.Threading.CancellationTokenSource()){
+                updateTask=stop;
+                launcherUpdate=new Updates.ProgressInfo("prepare");
+                Render();
+                IProgress<Updates.ProgressInfo> progress=new Progress<Updates.ProgressInfo>(step=>{
+                    if(updateTask!=stop || IsDisposed)return;
+                    launcherUpdate=step;
+                    Send("launcher-update",step);
+                });
+                try{
+                    await Task.Run(()=>{
+                        string destination=UpdateTarget.Destination(exe,portable);
+                        var folder=Updates.Download(tag,portable,stop.Token,progress.Report);
+                        stop.Token.ThrowIfCancellationRequested();
+                        UpdateHandoff.Start(folder,tag,portable,destination,stop.Token);
+                    });
+                    launcherUpdate=new Updates.ProgressInfo("restart");
+                    Send("launcher-update",launcherUpdate);
+                    await Task.Delay(450);
+                }catch(OperationCanceledException){Tip("已取消更新，当前版本未改动。");return;}
+                catch(Notice){throw;}
+                catch(Exception){throw new Notice("无法启动更新，请检查启动器目录、磁盘空间与权限。当前版本未改动。");}
+                finally{updateTask=null;launcherUpdate=null;}
+            }
+            Close();
+        }
+        string lastMarketScan;
+        static string MarketState(StoreApp target,string home){
+            var stamp=target.Stamp();
+            if(stamp=="" || !String.Equals(home,SharedConfig.Home(false),StringComparison.OrdinalIgnoreCase) ||
+                SharedConfig.Pending(home))throw new Notice("Codex 或目录已变化，请重新检测市场。");
+            return IO.Hash(IO.Utf8.GetBytes(stamp+"|"+home+"|"+IO.Hash(new Provider(home).Read())));
         }
         async Task RunTool(Request r){
             string home=SharedConfig.Home(true);
@@ -294,8 +491,10 @@ namespace AIWhale {
             var target=desktop;
             var isLanguage=r.action=="language";
             if(isLanguage && r.value!="chinese" && r.value!="restore")return;
+            var expected=lastMarketScan;
+            if(!isLanguage)lastMarketScan=null;
             string message=null;
-            toolProgress=isLanguage?"正在保存语言设置…":r.action=="repair-catalog"?"正在下载官方插件目录…":
+            toolProgress=isLanguage?"正在保存语言设置…":r.action=="repair-catalog"?"正在核对官方插件目录…":
                 r.action=="repair"?"正在刷新 Git 来源…":"正在检测插件市场…";
             Render();
             IProgress<string> progress=new Progress<string>(text=>{
@@ -309,16 +508,38 @@ namespace AIWhale {
                         message=Language.Sync(target.CLI,home,relay,r.value=="chinese");
                         return null;
                     }
+                    Action recheck=()=>{
+                        Packages.RequireTrusted(target);
+                        if(MarketState(target,home)!=expected)
+                            throw new Notice("Codex 或市场配置已变化，请重新检测后确认。");
+                        StoreApp.RequireClosed();
+                    };
                     if(r.action=="repair"){
-                        Markets.Repair(target.CLI,home,r.value);
+                        Markets.Repair(target.CLI,home,r.value,recheck);
                         message="已完成 Git 来源刷新，请查看新的检测结果。";
                     }
                     if(r.action=="repair-catalog"){
+                        recheck();
+                        if(!Markets.Scan(target.CLI,home).Any(m=>m.curated && m.repair))
+                            throw new Notice("请核对官方插件目录后重新检测。");
+                        var original=CuratedMarket.CurrentDirectoryId(home);
+                        progress.Report("正在下载官方插件目录…");
                         var bytes=CuratedMarket.Download();
-                        var saved=CuratedMarket.Install(home,bytes,()=>Markets.Registered(target.CLI,home),progress.Report);
-                        message=saved?"已修复并验证，旧目录保留在本账号的 .tmp 文件夹。":"官方插件目录已就绪，请重新打开 Codex 查看。";
+                        var saved=CuratedMarket.Install(home,bytes,()=>{
+                            recheck();
+                            return Markets.Registered(target.CLI,home);
+                        },progress.Report,()=>{
+                            recheck();
+                            if(CuratedMarket.CurrentDirectoryId(home)!=original)
+                                throw new Notice("下载期间市场目录已更换，已停止修复。请重新检测。");
+                        });
+                        message=saved?"已修复并验证，旧目录保留在 Codex 目录的 .tmp 文件夹。":"官方插件目录已就绪，请重新打开 Codex 查看。";
                     }
-                    return Markets.Scan(target.CLI,home);
+                    var state=MarketState(target,home);
+                    var results=Markets.Scan(target.CLI,home);
+                    if(MarketState(target,home)!=state)throw new Notice("检测期间配置有变化，请重新检测市场。");
+                    lastMarketScan=state;
+                    return results;
                 });
                 if(list!=null)Send("markets",list);
                 if(message!=null)Tip(message);

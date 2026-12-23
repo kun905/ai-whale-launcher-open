@@ -146,8 +146,22 @@ namespace AIWhale {
             stop.ThrowIfCancellationRequested();
             if(guard==null)throw new ArgumentNullException("guard");
             guard();
-            using(var sync=new HistorySync(prefs,cli,progress,stop,true,guard,true)){
-                return sync.Execute();
+            // Per-record compatibility failures can be skipped. A rejected
+            // process/route guard must stop the entire import, including the
+            // optional project and timeline passes.
+            Action protect=()=>{
+                try{guard();}
+                catch(OperationCanceledException){throw;}
+                catch(Exception error){
+                    throw new OperationCanceledException("Guard",error as Notice??new Notice("无法确认当前通道，已停止导入。"));
+                }
+            };
+            using(var sync=new HistorySync(prefs,cli,progress,stop,true,protect,true)){
+                try{return sync.Execute();}
+                catch(OperationCanceledException ex){
+                    if(ex.InnerException is Notice)throw ex.InnerException;
+                    throw;
+                }
             }
         }
         public void Dispose(){
@@ -498,6 +512,7 @@ namespace AIWhale {
 
                 // This call causes the native local store to discover the new
                 // record. It returns metadata only and cannot send a prompt.
+                if(legacyImport)CheckCommit();
                 var thread=server.IndexHistory(id,current.PathName,provider);
                 bool changed=extended;
                 if(current.Archived && !entry.archived){
@@ -653,6 +668,7 @@ namespace AIWhale {
             catch(OperationCanceledException){throw;}
             catch(Exception){report.projectIssues++;}
             RepairTimeline();
+            if(legacyImport)CheckCommit();
             SaveLedger();
             return report;
         }

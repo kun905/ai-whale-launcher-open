@@ -33,16 +33,31 @@ namespace AIWhale {
     }
     internal sealed partial class StoreApp {
         static readonly string[] Families={Family,"OpenAI.CodexBeta_2p2nqsd0c76g0","OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"};
-        internal static StoreApp FindPackage(){return FindPackage(false);}
-        internal static StoreApp FindPackage(bool stableOnly){
+        internal static IEnumerable<Packages.Registration> Registrations(bool stableOnly=false){
+            var records=new List<Packages.Registration>();
+            bool retry=false;
             foreach(var family in Families){
                 if(stableOnly && family!=Family)continue;
-                try{
-                    var app=Registered(family);
-                    if(app.Version!=null)return app;
-                }catch(Exception){}
+                try{records.AddRange(RegisteredVersions(family));}
+                catch(Exception){retry=true;}
             }
-            return Packages.RegisteredFallback(stableOnly);
+            if(retry || records.Count==0 || records.Any(x=>x.directory==null)){
+                foreach(var fallback in Packages.QueryRegistered(stableOnly)){
+                    if(records.Any(r=>String.Equals(r.directory,fallback.directory,StringComparison.OrdinalIgnoreCase)))continue;
+                    records.RemoveAll(r=>r.directory==null && r.name==fallback.name && r.version==fallback.version);
+                    records.Add(fallback);
+                }
+            }
+            return records.OrderBy(x=>x.name!="OpenAI.Codex").ThenByDescending(x=>x.Number);
+        }
+        internal static StoreApp FindPackage(){return FindPackage(false);}
+        internal static StoreApp FindPackage(bool stableOnly){
+            return Packages.FirstPackage(Registrations(stableOnly));
+        }
+        internal bool RegisteredHere(){
+            if(Portable || String.IsNullOrEmpty(PackageName))return false;
+            return Registrations(PackageName=="OpenAI.Codex").Any(r=>r.issue==null && r.name==PackageName &&
+                r.version==Version && Packages.SameDesktop(this,r.Resolve()));
         }
         // App Execution Aliases on restricted installations must belong to
         // this registered package. Do not resolve aliases via PATH or a shell.
@@ -52,7 +67,7 @@ namespace AIWhale {
         }
         string RegisteredAlias(){
             if(Portable || PackageName!="OpenAI.Codex" ||
-                !Packages.SameDesktop(this,Registered(Family)))return null;
+                !Packages.SameDesktop(this,FindPackage(true)))return null;
             const string name="chatgpt-desktop.exe";
             string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Microsoft","WindowsApps",Family);
@@ -131,9 +146,24 @@ namespace AIWhale {
                     if(length<1 || length>524288 || offset<0 || offset>reader.BaseStream.Length-8-header-length)return null;
                     reader.BaseStream.Position=8L+header+offset;
                     var metadata=JObject.Parse(IO.Utf8.GetString(reader.ReadBytes(length)));
+                    if((string)metadata["name"]!="openai-codex-electron" &&
+                        !String.Equals((string)metadata["productName"],"Codex",StringComparison.OrdinalIgnoreCase))return null;
+                    var main=((string)metadata["main"]??"").Replace('\\','/');
+                    if(main.StartsWith("./",StringComparison.Ordinal))main=main.Substring(2);
+                    JToken script=index;
+                    foreach(var piece in main.Split('/')){
+                        if(piece=="" || piece==".." || piece==".")return null;
+                        script=script["files"][piece];
+                    }
+                    var scriptLength=(long)script["size"];
+                    var scriptOffset=(long)script["offset"];
+                    if(scriptLength<1 || scriptOffset<0 || scriptLength>reader.BaseStream.Length ||
+                        scriptOffset>reader.BaseStream.Length-8-header-scriptLength)return null;
                     var version=(string)metadata["version"];
                     if(!System.Text.RegularExpressions.Regex.IsMatch(version??"",@"\A\d{1,5}(\.\d{1,5}){2,3}\z"))return null;
-                    return Numeric(version.Split('.').Length==3?version+".0":version).ToString();
+                    // Electron build numbers may exceed the MSIX component
+                    // limit of 65535, and do not equal the package version.
+                    return Version.Parse(version.Split('.').Length==3?version+".0":version).ToString();
                 }
             }catch{return null;}
         }
@@ -154,13 +184,16 @@ namespace AIWhale {
             }
             return null;
         }
-        internal static StoreApp InstalledAt(string input,string version=null,string registered=null){
+        internal static StoreApp InstalledAt(string input,string version=null,string registered=null,bool exactFile=false){
             try{
                 if(!IsLocalAbsolute(input))return null;
                 string dir=Path.GetFullPath(input).TrimEnd('\\','/');
+                string selected=null;
                 if(File.Exists(dir)){
                     if(!IsName(dir))return null;
                     RejectLink(dir);
+                    if(exactFile && !String.Equals(Path.GetFileName(Path.GetDirectoryName(dir)),"resources",StringComparison.OrdinalIgnoreCase))
+                        selected=dir;
                     dir=Path.GetDirectoryName(dir);
                 }
                 if(!Directory.Exists(dir))return null;
@@ -174,6 +207,7 @@ namespace AIWhale {
                 try{declared=DeclaredEntry(dir);}
                 catch(UnauthorizedAccessException){if(registered==null)throw;}
                 foreach(string bin in new[]{Path.Combine(dir,"app"),dir}){
+                    if(selected!=null && !String.Equals(Path.GetDirectoryName(selected),bin,StringComparison.OrdinalIgnoreCase))continue;
                     var resources=Path.Combine(bin,"resources");
                     var cli=Path.Combine(resources,"codex.exe");
                     var asar=Path.Combine(resources,"app.asar");
@@ -181,8 +215,8 @@ namespace AIWhale {
                     bool separate=registered!=null && !File.Exists(cli);
                     if(separate)cli=DesktopCli();
                     if(!File.Exists(cli))continue;
-                    var exe=declared!=null && String.Equals(Path.GetDirectoryName(declared),bin,StringComparison.OrdinalIgnoreCase)
-                        && File.Exists(declared)?declared:Names.Select(x=>Path.Combine(bin,x)).FirstOrDefault(File.Exists);
+                    var exe=selected??(declared!=null && String.Equals(Path.GetDirectoryName(declared),bin,StringComparison.OrdinalIgnoreCase)
+                        && File.Exists(declared)?declared:Names.Select(x=>Path.Combine(bin,x)).FirstOrDefault(File.Exists));
                     if(exe==null)continue;
                     foreach(var item in new[]{bin,resources,exe,asar,cli})RejectLink(item);
                     var number=version;
@@ -194,7 +228,7 @@ namespace AIWhale {
                             try{number=Identity(File.ReadAllBytes(xml));}catch(Notice){}
                         }
                     }
-                    var app=new StoreApp{Version=Numeric(number).ToString(),PathName=exe,CLI=cli,SeparateCli=separate,
+                    var app=new StoreApp{Version=version==null?Version.Parse(number).ToString():Numeric(number).ToString(),PathName=exe,CLI=cli,SeparateCli=separate,
                         Portable=registered==null,External=registered==null && version==null,PackageName=registered};
                     if(app.Stamp()!="")return app;
                 }
@@ -217,18 +251,22 @@ namespace AIWhale {
             try{
                 RejectLink(value);
                 var versions=new List<StoreApp>();
-                foreach(var path in Directory.EnumerateDirectories(value).Where(p=>{
-                    var name=Path.GetFileName(p);
-                    return System.Text.RegularExpressions.Regex.IsMatch(name,@"\A(?:OpenAI\.Codex(?:Beta)?_|[Cc]odex[- ._]|app-\d|[0-9]+\.[0-9]+|[0-9a-f]{10,64}$)") ||
-                        name.Equals("Codex",StringComparison.OrdinalIgnoreCase) || name.Equals("ChatGPT",StringComparison.OrdinalIgnoreCase);
-                }).Take(24)){
+                foreach(var path in VersionFolders(value)){
                     var app=InstalledAt(path);
                     if(app!=null)versions.Add(app);
                 }
-                return versions.OrderByDescending(x=>Numeric(x.Version)).FirstOrDefault();
+                return versions.OrderByDescending(x=>Version.Parse(x.Version)).FirstOrDefault();
             }catch{return null;}
         }
-        static IEnumerable<string> Locations(){
+        internal static IEnumerable<string> VersionFolders(string value){
+            RejectLink(value);
+            return Directory.EnumerateDirectories(value).Where(p=>{
+                var name=Path.GetFileName(p);
+                return System.Text.RegularExpressions.Regex.IsMatch(name,@"\A(?:OpenAI\.Codex(?:Beta)?_|[Cc]odex[- ._]|app-\d|[0-9]+\.[0-9]+|[0-9a-f]{10,64}$)") ||
+                    name.Equals("Codex",StringComparison.OrdinalIgnoreCase) || name.Equals("ChatGPT",StringComparison.OrdinalIgnoreCase);
+            });
+        }
+        internal static IEnumerable<string> Locations(){
             foreach(var folder in new[]{Environment.SpecialFolder.LocalApplicationData,Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}){
                 var root=Environment.GetFolderPath(folder);
                 if(String.IsNullOrEmpty(root))continue;
@@ -273,25 +311,44 @@ namespace AIWhale {
             }
             return new StoreApp();
         }
-        sealed class Registration {
+        internal sealed class Registration {
             public string name {get;set;}
             public string directory {get;set;}
             public string version {get;set;}
+            public string issue {get;set;}
+            internal Version Number {get{Version v;return Version.TryParse(version,out v)?v:new Version();}}
+            internal StoreApp Resolve(){return issue==null?InstalledAt(directory,version,name):null;}
         }
         internal static StoreApp RegisteredFallback(bool stableOnly){
+            return FirstPackage(QueryRegistered(stableOnly));
+        }
+        internal static StoreApp FirstPackage(IEnumerable<Registration> registrations){
+            foreach(var record in registrations){
+                try{
+                    var app=record.Resolve();
+                    if(app==null)continue;
+                    ValidateLayout(app);
+                    return app;
+                }catch{}
+            }
+            return new StoreApp();
+        }
+        internal static Registration[] QueryRegistered(bool stableOnly){
             try{
                 var json=SystemQuery(null,@"$found=@(Get-AppxPackage -Name 'OpenAI.*' -ErrorAction Stop |
-                    Where-Object { $_.PackageFamilyName -in @('OpenAI.Codex_2p2nqsd0c76g0','OpenAI.CodexBeta_2p2nqsd0c76g0','OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0') -and [string]$_.Status -eq 'Ok' } |
-                    ForEach-Object { @{name=[string]$_.Name;version=[string]$_.Version;directory=[string]$_.InstallLocation} })
+                    Where-Object { $_.PackageFamilyName -in @('OpenAI.Codex_2p2nqsd0c76g0','OpenAI.CodexBeta_2p2nqsd0c76g0','OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0') } |
+                    ForEach-Object {
+                        $issue=$null
+                        if ([string]$_.Status -ne 'Ok' -or [string]$_.Architecture -ne 'X64') {$issue='invalid'}
+                        @{name=[string]$_.Name;version=[string]$_.Version;directory=[string]$_.InstallLocation;issue=$issue}
+                    })
                     ConvertTo-Json -InputObject $found -Compress",12000);
                 var items=IO.Parse<Registration[]>(json);
-                foreach(var record in items.OrderBy(x=>x.name!="OpenAI.Codex").ThenByDescending(x=>Numeric(x.version))){
-                    if(stableOnly && record.name!="OpenAI.Codex")continue;
-                    var app=InstalledAt(record.directory,record.version,record.name);
-                    if(app!=null)return app;
-                }
+                foreach(var item in items)if(item.issue!=null)item.issue="Windows 报告此安装状态或架构不可用。";
+                return items.Where(x=>!stableOnly || x.name=="OpenAI.Codex")
+                    .OrderBy(x=>x.name!="OpenAI.Codex").ThenByDescending(x=>x.Number).ToArray();
             }catch{}
-            return new StoreApp();
+            return new Registration[0];
         }
         // Fixed in-process commands only. Never interpolate a user-provided
         // filename into script text. No profile, network query or elevation.

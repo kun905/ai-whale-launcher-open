@@ -76,9 +76,9 @@ namespace AIWhale {
             if(!large && file.Length>256L*1024*1024)throw new InvalidDataException();
             return file;
         }
-        internal ProjectReader(string root,string original,bool desktop,CancellationToken cancel)
-            :this(Path.Combine(root,desktop?".codex-global-state.sqlite":"state_5.sqlite"),original,cancel,false){}
-        ProjectReader(string path,string original,CancellationToken cancel,bool identityScan){
+        internal ProjectReader(string root,string original,bool desktop,CancellationToken cancel,bool preview=false)
+            :this(Path.Combine(root,desktop?ProjectSidebar.Database:"state_5.sqlite"),original,cancel,false,preview){}
+        ProjectReader(string path,string original,CancellationToken cancel,bool identityScan,bool diagnostic=false){
             token=cancel;
             try{
                 var main=Hold(path,original,identityScan);
@@ -88,6 +88,9 @@ namespace AIWhale {
                 HistoryFile.ValidatePath(path+"-wal",original);
                 var wal=File.Exists(path+"-wal")?Hold(path+"-wal",original):null;
                 bool live=wal!=null && wal.Length>32;
+                // Diagnostics never stage the full message database. Only a
+                // quiescent store can be read with immutable=1 and no sidecars.
+                if(diagnostic && wal!=null && wal.Length!=0)throw new IOException();
                 if(live && main.Length>2L*1024*1024*1024)throw new InvalidDataException();
                 // Immutable standalone reads avoid even a shared-memory write.
                 string file=live?Snapshot(main,wal):path;
@@ -170,8 +173,8 @@ namespace AIWhale {
         }
         internal bool HasTable(string table){
             bool found=false;
-            Read("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('projects','project_roots','threads','settings')",
-                1,4,r=>{if(r[0]==table)found=true;});
+            Read("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('projects','project_roots','threads','settings','thread_spawn_edges')",
+                1,5,r=>{if(r[0]==table)found=true;});
             return found;
         }
         internal void CheckDesktopFormat(){
@@ -194,6 +197,12 @@ namespace AIWhale {
         internal void Memberships(Action<string[]> collect){
             Read("SELECT id,project_id FROM threads WHERE project_id IS NOT NULL AND project_id<>''",
                 2,200000,collect);
+        }
+        internal void PreviewThreads(Action<string[]> thread,Action<string[]> edge){
+            if(HasTable("threads"))
+                Read("SELECT id,cwd,archived FROM threads",3,50000,thread);
+            if(HasTable("thread_spawn_edges"))
+                Read("SELECT child_thread_id,parent_thread_id FROM thread_spawn_edges",2,50000,edge);
         }
         internal void Sidebar(Action<string[]> collect){
             Read("SELECT key,value FROM settings WHERE scope='global' AND key IN ("+

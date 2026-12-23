@@ -23,22 +23,31 @@
           <p id="wl-install-intro">检查桌面端和命令行程序是否可用</p>
         </div>
         <div id="wl-install-options" hidden>
+          <div id="wl-install-modes" role="group" aria-label="程序管理" hidden>
+            <button type="button" id="wl-show-programs" aria-controls="wl-program-list" aria-pressed="true">本机程序</button>
+            <button type="button" id="wl-show-downloads" aria-controls="wl-install-downloads" aria-pressed="false">安装与更新</button>
+          </div>
+          <div id="wl-program-list" aria-label="在本机找到的 Codex" role="list" hidden></div>
           <button type="button" id="wl-locate" aria-haspopup="dialog">
             <svg class="wl-glyph" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
             <b id="wl-locate-label">已安装 Codex？</b><span>选择程序或文件夹 ›</span>
           </button>
-          <div id="wl-packages" role="group" aria-label="选择 Codex 版本"></div>
-          <p id="wl-source"></p>
-          <div class="wl-inst-buttons">
-            <button class="wl-small" id="wl-use-package" type="button" hidden>使用</button>
-            <button class="wl-primary" id="wl-start-install" type="button">安装 Codex</button>
+          <div id="wl-install-downloads">
+            <div id="wl-packages" role="group" aria-label="选择 Codex 版本"></div>
+            <p id="wl-source"></p>
+            <div class="wl-inst-buttons">
+              <button class="wl-small" id="wl-use-package" type="button" hidden>使用</button>
+              <button class="wl-primary" id="wl-start-install" type="button">安装 Codex</button>
+            </div>
           </div>
           <div class="wl-more">
+            <small id="wl-location-tip" hidden>切换程序不会移动本机对话</small>
             <button class="wl-text" id="wl-local">从 MSIX 包安装</button>
             <button class="wl-text" id="wl-store">Microsoft Store ↗</button>
             <button class="wl-text" id="wl-detect">重新检测</button>
           </div>
           <button id="wl-installer-restore" type="button" class="wl-text" hidden>还原 Codex 官方通道 ›</button>
+          <p id="wl-installer-result" class="wl-context" role="status" hidden></p>
           <button id="wl-pending" type="button" class="wl-text" hidden>继续上次的 MSIX 安装 ›</button>
         </div>
         <div id="wl-progress" role="status" aria-live="polite">
@@ -71,7 +80,12 @@
           <span id="wl-version" class="cx-side-card-action"></span>
         </button>
         <footer class="cx-side-foot">
-          <div class="banner" id="wl-banner" role="status" hidden><button id="wl-upgrade" title="下载启动器更新"><span></span> ↗</button></div>
+          <div class="banner" id="wl-banner" role="status" hidden>
+            <button type="button" id="wl-upgrade" aria-haspopup="dialog">
+              <span>更新并重启</span><small id="wl-upgrade-target"></small>
+              <small id="wl-upgrade-beta" hidden>保留<span>测试版</span></small>
+            </button>
+          </div>
           <button id="wl-update" class="cx-side-version" type="button" title="检查启动器更新">v__VERSION__</button>
           <button class="cx-icon-button wl-theme" id="wl-theme" type="button" aria-label="切换到深色模式">
             <svg class="wl-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true"><path d="M20.83 13.2A9 9 0 0 1 10.8 3.17a9 9 0 1 0 10.03 10.03Z"/></svg>
@@ -81,7 +95,13 @@
       </aside>
       <div class="workspace screen" data-settings-mode="true" id="wl-screen">
         <section class="cx-page" id="wl-launch" aria-labelledby="wl-open-launch">
-          <header class="cx-page-head"><div class="cx-page-title"><h1>启动与账号</h1></div><div class="topbar-actions"><button class="wl-text" id="wl-history-quick" type="button" aria-controls="wl-history"><i></i><span id="wl-history-label"></span> ›</button></div></header>
+          <header class="cx-page-head">
+            <div class="cx-page-title"><h1>启动与账号</h1></div>
+            <div class="topbar-actions">
+              <button class="wl-text" id="wl-program" type="button" aria-haspopup="dialog" hidden><span id="wl-program-name"></span><span id="wl-program-version"></span></button>
+              <button class="wl-text" id="wl-history-quick" type="button" aria-controls="wl-history"><i></i><span id="wl-history-label"></span> ›</button>
+            </div>
+          </header>
           <nav class="tp-tabs cx-pills" role="group" aria-label="登录方式">
             <button type="button" class="wl-mode" id="wl-direct" aria-pressed="false">
               <svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M3 21a9 8 0 0 1 18 0"/></svg>官方账号
@@ -89,11 +109,12 @@
             <button type="button" class="wl-mode" id="wl-relay" aria-pressed="true">
               <svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6q2.5 3 5 0t5 0 5 0 5 0M2 12q2.5 3 5 0t5 0 5 0 5 0M2 18q2.5 3 5 0t5 0 5 0 5 0"/></svg>AI Whale 账号
             </button>
+            <span class="cx-badge" id="wl-route" role="status"></span>
           </nav>
           <div class="wl-right">
             <section class="wl-accounts cx-section" id="wl-accounts" aria-labelledby="wl-account-label" hidden>
               <div class="wl-account-tools cx-section-head">
-                <h2 id="wl-account-label">ChatGPT 账号<span id="wl-account-count" class="cx-section-count"></span></h2>
+                <h2 id="wl-account-label"><span id="wl-target">ChatGPT 账号</span><span id="wl-account-count" class="cx-section-count"></span></h2>
                 <button type="button" id="wl-add" class="cx-secondary"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>添加账号</button>
                 <button type="button" class="wl-text" id="wl-manage" aria-pressed="false">管理</button>
               </div>
@@ -110,14 +131,24 @@
             <div id="wl-wallet" class="wl-wallet" hidden>
               <svg id="wl-waves" preserveAspectRatio="none" viewBox="0 0 320 112" aria-hidden="true"></svg>
               <div class="wl-ident"><b id="wl-user"></b><span id="wl-email"></span><button type="button" id="wl-logout" class="wl-text">退出</button></div>
-              <div class="wl-metric"><div><span>可用余额</span><strong id="wl-money"></strong></div><div><span>今日消费</span><b id="wl-spent"></b></div>
+              <div class="wl-metric">
+                <div title="同一账号的所有设备共用余额，单位为美元"><span id="wl-balance-label">账号共享余额</span><strong id="wl-money"></strong></div>
+                <div title="按网站统计日汇总整个账号的消费，单位为美元"><span id="wl-spent-label">账号今日消费</span><b id="wl-spent"></b></div>
                 <button type="button" id="wl-recharge" class="cx-secondary">充值</button>
               </div>
             </div>
             <section class="wl-pricing cx-section" id="wl-pricing" aria-labelledby="wl-group-title" hidden>
-              <div class="wl-spread"><b id="wl-group-title">本机分组</b><button class="wl-text" id="wl-refresh">刷新账户</button></div>
+              <div class="wl-spread wl-pricing-head">
+                <b id="wl-group-title">本机分组</b><small class="wl-rate-info">当前文本倍率，按实际用量计费</small>
+                <small id="wl-usage-status" role="status"></small>
+                <button class="wl-text" id="wl-refresh" aria-label="刷新账户"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>刷新</button>
+              </div>
               <div class="wl-tiers" role="group" id="wl-tiers" aria-labelledby="wl-group-title"></div>
-              <div class="wl-spread details"><small>显示当前文本倍率，按实际用量计费</small><button class="wl-text" id="wl-devices">授权设备 ↗</button></div>
+              <div class="wl-spread details">
+                <small id="wl-expires" title="本机设备授权的有效期，按本地时间显示"></small>
+                <button class="wl-text" id="wl-limits" title="在网站查看和设置本机密钥限额">设备限额 ↗</button>
+                <button class="wl-text" id="wl-devices">授权设备 ↗</button>
+              </div>
             </section>
             <div id="wl-guide" class="wl-inline" hidden>
               <b id="wl-guide-title">使用 AI Whale 账号</b>
@@ -140,6 +171,7 @@
           <header class="cx-page-head"><div class="cx-page-title"><h1>对话与项目</h1></div><div class="topbar-actions"><button class="cx-primary" id="wl-history-list" type="button" aria-haspopup="dialog"><svg class="wl-glyph cx-side-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7M3 5v6h6M12 7v5l3.5 2"/></svg>本机对话</button></div></header>
           <section class="cx-section">
             <header class="cx-section-head"><h2>共用本机目录 <button class="wl-text" id="wl-view-home" aria-haspopup="dialog" type="button" hidden>查看路径 ›</button></h2><span class="cx-badge" id="wl-history-badge"></span></header>
+            <p class="wl-context" id="wl-switch-result" role="status" hidden><strong id="wl-switch-outcome"></strong><span id="wl-switch-message"></span></p>
             <div class="cx-card">
               <div class="cx-row" id="wl-history-now-row">
                 <div class="cx-row-main">
@@ -155,18 +187,25 @@
                 <div class="cx-row-main">
                   <span class="cx-row-icon"><svg class="wl-glyph cx-side-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4 3 9l6 5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span>
                   <span class="cx-row-copy">
-                    <span class="cx-row-title"><strong>还原原有设置</strong></span>
-                    <span class="cx-row-detail" id="wl-shared-restore-summary">恢复启动器接管前的配置</span>
+                    <span class="cx-row-title"><strong>还原官方通道</strong></span>
+                    <span class="cx-row-detail" id="wl-shared-restore-summary">恢复官方通道，保留新增的对话</span>
                   </span>
                 </div>
                 <div class="cx-row-controls"><button type="button" class="cx-secondary" id="wl-shared-restore">还原设置</button></div>
               </div>
             </div>
-            <p class="wl-context">直接打开 Codex 也会使用切换后的通道。续聊时，相关上下文会发送给所选服务商。</p>
+            <p class="wl-context" id="wl-history-impact"></p>
             <p class="wl-context" id="wl-history-report" role="status" hidden></p>
           </section>
           <section class="cx-section">
-            <header class="cx-section-head"><h2>从旧版迁移</h2></header>
+            <header class="cx-section-head">
+              <h2>检查与迁移</h2>
+              <div class="wl-history-checks">
+                <button class="wl-small" id="wl-preview-open" type="button" aria-haspopup="dialog">项目路径预览</button>
+                <button class="wl-small" id="wl-diagnose" type="button" aria-haspopup="dialog">检查一条对话</button>
+                <button class="wl-small" id="wl-export-open" type="button" aria-haspopup="dialog">导出对话</button>
+              </div>
+            </header>
             <div class="cx-card">
               <div class="cx-row" id="wl-history-import-row">
                 <div class="cx-row-main">
@@ -207,15 +246,18 @@
                       <span class="cx-row-detail" id="wl-market-summary">检查插件来源和目录</span>
                     </span>
                   </div>
-                  <div class="cx-row-controls"><button type="button" class="cx-secondary" id="wl-scan">开始检测</button></div>
+                  <div class="cx-row-controls">
+                    <button type="button" class="cx-secondary" id="wl-market-rescan" aria-controls="wl-results" hidden>重新检测</button>
+                    <button type="button" class="cx-secondary" id="wl-scan" aria-controls="wl-results" aria-expanded="false">开始检测</button>
+                  </div>
                 </div>
-                <div id="wl-results" aria-live="polite" hidden></div>
+                <div id="wl-results" role="list" aria-label="插件市场检测结果" aria-live="polite" hidden></div>
                 <div id="wl-advice" class="wl-advice" role="status" hidden></div>
-                <div id="wl-market-nav" class="wl-spread" hidden>
-                  <button class="wl-text" id="wl-market-prev">上一页</button>
-                  <small id="wl-market-page"></small>
-                  <button class="wl-text" id="wl-market-next">下一页</button>
-                </div>
+                <nav id="wl-market-nav" class="wl-spread" aria-label="插件市场分页" hidden>
+                  <button class="wl-text" id="wl-market-prev" aria-controls="wl-results">上一页</button>
+                  <small id="wl-market-page" aria-live="polite"></small>
+                  <button class="wl-text" id="wl-market-next" aria-controls="wl-results">下一页</button>
+                </nav>
               </div>
             </section>
             <section class="cx-section">
@@ -229,7 +271,10 @@
                       <span class="cx-row-detail" id="wl-update-label">启动时检查 GitHub 正式版</span>
                     </span>
                   </div>
-                  <div class="cx-row-controls"><button type="button" class="cx-secondary" id="wl-check">检查更新</button></div>
+                  <div class="cx-row-controls">
+                    <button type="button" class="cx-secondary" id="wl-check">检查更新</button>
+                    <button type="button" class="cx-primary" id="wl-apply-update" aria-haspopup="dialog" hidden>更新并重启</button>
+                  </div>
                 </div>
               </div>
               <div class="wl-links"><button class="wl-text" id="wl-releases">下载页 ↗</button><button class="wl-text" id="wl-source-code">源码 · AGPL-3.0 ↗</button></div>
@@ -259,6 +304,109 @@
       </section>
       <div><button type="button" id="wl-registration-close" class="wl-small">返回</button><button type="button" id="wl-registration-detect" class="wl-primary">重新检测</button></div>
     </dialog>
+    <dialog id="wl-diagnostic" aria-labelledby="wl-diag-heading">
+      <h2 id="wl-diag-heading">检查一条对话</h2>
+      <section id="wl-diag-body">
+        <p>仅在本机读取，不打开对话、不切换账号。请先退出 Codex，避免文件被占用。</p>
+        <div>
+          <select id="wl-diag-source" aria-label="选择记录目录">
+            <option value="current">当前 Codex 目录</option>
+            <option value="official">旧版 · 官方目录</option>
+            <option value="relay">旧版 · AI Whale 目录</option>
+            <option value="browse">选择其他本机目录…</option>
+          </select>
+          <button class="wl-small" id="wl-diag-reload" type="button">重新选择</button>
+          <button class="wl-text" id="wl-diag-path" type="button">查看路径</button>
+        </div>
+        <section id="wl-diag-picker" hidden>
+          <div>
+            <input type="search" id="wl-diag-filter" autocomplete="off" maxlength="48" spellcheck="false" aria-label="筛选对话" placeholder="按修改时间或会话 ID 筛选">
+            <button type="button" class="wl-small" id="wl-diag-search">筛选</button>
+          </div>
+          <select id="wl-diag-choice" aria-label="按本机修改时间选择一条对话"></select>
+          <div class="wl-diag-nav">
+            <span id="wl-diag-count"></span>
+            <button class="wl-text" type="button" id="wl-diag-prev">上一页</button>
+            <button class="wl-text" type="button" id="wl-diag-next">下一页</button>
+          </div>
+        </section>
+        <section id="wl-diag-result" hidden>
+          <strong id="wl-diag-conclusion"></strong>
+          <p id="wl-diag-advice"></p>
+          <dl>
+            <dt>原始记录</dt><dd id="wl-diag-raw"></dd>
+            <dt>本段索引</dt><dd id="wl-diag-index"></dd>
+            <dt>模拟分页</dt><dd id="wl-diag-paging"></dd>
+            <dt>项目路径</dt><dd id="wl-diag-project"></dd>
+          </dl>
+          <small>回复数包含进度消息，一轮可能有多条。模拟分页只测试读取能力。</small>
+          <div class="wl-diag-share">
+            <button type="button" id="wl-diag-copy" class="wl-text">复制匿名摘要</button>
+            <button type="button" id="wl-diag-report" class="wl-small" aria-controls="wl-diag-report-preview">预览匿名报告</button>
+          </div>
+        </section>
+      </section>
+      <section id="wl-diag-report-panel" hidden>
+        <p>仅含版本、检查阶段、结果代码和计数。保存前请核对以下内容，文件只保存在本机。</p>
+        <pre id="wl-diag-report-preview" tabindex="0" aria-label="匿名报告内容"></pre>
+      </section>
+      <small id="wl-diag-privacy">Markdown 含对话正文，请谨慎分享。文件会标明分支和读取不全的情况，附件仅作标记。</small>
+      <p id="wl-diag-status" role="status"></p>
+      <div class="wl-diag-buttons">
+        <button type="button" id="wl-diag-close" class="wl-small">关闭</button>
+        <button type="button" id="wl-diag-export" class="wl-small" aria-describedby="wl-diag-privacy">导出 Markdown</button>
+        <button type="button" id="wl-diag-stop" class="wl-small" hidden>取消检查</button>
+        <button type="button" id="wl-diag-run" class="wl-primary">开始检查</button>
+        <button type="button" id="wl-diag-report-cancel" class="wl-small" hidden>取消</button>
+        <button type="button" id="wl-diag-save-report" class="wl-primary" hidden disabled>保存报告</button>
+      </div>
+    </dialog>
+    <dialog id="wl-preview-dialog" aria-labelledby="wl-preview-title" aria-describedby="wl-preview-hint">
+      <header>
+        <div>
+          <h2 id="wl-preview-title">项目路径预览</h2>
+          <span>只读</span>
+          <button type="button" class="wl-text" id="wl-preview-close">关闭</button>
+        </div>
+        <p id="wl-preview-hint">仅在本机核对。选择新目录只预览影响，不修改路径或移动文件。</p>
+      </header>
+      <div>
+        <select id="wl-preview-source" aria-label="选择记录目录">
+          <option value="current">当前 Codex 目录</option>
+          <option value="official">旧版 · 官方目录</option>
+          <option value="relay">旧版 · AI Whale 目录</option>
+          <option value="browse">选择其他本机目录…</option>
+        </select>
+        <button type="button" class="wl-small" id="wl-preview-reload">重新扫描</button>
+        <button type="button" class="wl-small" id="wl-preview-stop" hidden>取消扫描</button>
+      </div>
+      <div id="wl-preview-search-bar" hidden>
+        <input type="search" id="wl-preview-filter" aria-label="按文件夹名称筛选" placeholder="按文件夹名称筛选" maxlength="48" autocomplete="off" spellcheck="false">
+        <button type="button" class="wl-small" id="wl-preview-search">筛选</button>
+      </div>
+      <div id="wl-preview-actions" hidden>
+        <button type="button" class="wl-text" id="wl-preview-back">‹ 项目列表</button>
+        <button type="button" class="wl-text" id="wl-preview-path" aria-haspopup="dialog">查看完整路径</button>
+        <button type="button" class="wl-primary" id="wl-preview-pick" aria-haspopup="dialog">选择新目录</button>
+      </div>
+      <p id="wl-preview-status" role="status"></p>
+      <section id="wl-preview-body" aria-label="本机扫描结果" hidden>
+        <section id="wl-preview-detail" hidden>
+          <dl>
+            <dt>原目录</dt><dd id="wl-preview-original"></dd>
+            <dt>候选目录</dt><dd id="wl-preview-candidate"></dd>
+          </dl>
+          <p id="wl-preview-summary"></p>
+        </section>
+        <p id="wl-preview-warning"></p>
+        <section id="wl-preview-list" aria-label="项目列表"></section>
+      </section>
+      <div id="wl-preview-nav" hidden>
+        <small id="wl-preview-count" aria-live="polite"></small>
+        <button type="button" class="wl-text" id="wl-preview-prev">上一页</button>
+        <button type="button" class="wl-text" id="wl-preview-next">下一页</button>
+      </div>
+    </dialog>
     <dialog id="wl-recent-dialog" aria-labelledby="wl-recent-title">
       <h2 id="wl-recent-title">本机对话</h2>
       <p id="wl-recent-scope"></p>
@@ -271,16 +419,30 @@
         <button type="button" id="wl-recent-next" class="wl-small" aria-label="下一页">›</button>
       </div>
     </dialog>
-    <dialog id="wl-home-dialog" aria-labelledby="wl-home-title">
-      <h2 id="wl-home-title">正在使用的 Codex 目录</h2>
-      <p id="wl-home-path" dir="ltr"></p>
-      <p>原版 Codex 和启动器使用同一目录时，才能看到相同的本机对话和项目。若路径不同，请先核对 CODEX_HOME 设置。此目录包含私人数据，请勿发送给他人。</p>
-      <div><button type="button" class="wl-primary" id="wl-home-close">知道了</button></div>
+    <dialog id="wl-launcher-update" aria-labelledby="wl-update-phase" aria-describedby="wl-update-target wl-update-hint">
+      <header>
+        <img class="wl-logo" alt="" width="34" height="34" src="data:image/jpeg;base64,__LOGO__">
+        <span>AI Whale 启动器<small id="wl-update-target"></small></span>
+      </header>
+      <div class="wl-meter-head">
+        <h2 id="wl-update-phase" role="status" tabindex="-1"></h2>
+        <b id="wl-update-percent"></b>
+      </div>
+      <progress id="wl-update-meter" aria-labelledby="wl-update-phase" aria-describedby="wl-update-bytes"></progress>
+      <div class="wl-spread">
+        <span id="wl-update-bytes"></span>
+        <button type="button" class="wl-small" id="wl-stop-update" hidden>取消下载</button>
+      </div>
+      <p id="wl-update-hint"></p>
     </dialog>
-    <dialog id="wl-history-running" aria-labelledby="wl-history-working">
+    <dialog id="wl-history-running" aria-labelledby="wl-history-working" aria-describedby="wl-switch-detail wl-switch-hint">
+      <div class="wl-meter-head" id="wl-switch-head" hidden>
+        <span id="wl-switch-phase"></span><span id="wl-switch-count"></span>
+      </div>
       <h2 id="wl-history-working" role="status">正在处理本机记录</h2>
-      <p>请保持 Codex 关闭，完成后会自动继续。</p>
-      <div><button type="button" class="wl-small" id="wl-history-stop">取消</button></div>
+      <progress id="wl-switch-meter" aria-label="当前阶段进度" hidden></progress>
+      <p id="wl-switch-detail" hidden></p>
+      <div class="wl-spread"><small id="wl-switch-hint"></small><button type="button" class="wl-small" id="wl-history-stop">取消</button></div>
     </dialog>
     <dialog id="wl-dialog"><h2 id="wl-question"></h2><p id="wl-detail"></p><div><button class="wl-small" id="wl-stay">取消</button><button class="wl-primary" id="wl-accept">确认</button></div></dialog>
   </section>

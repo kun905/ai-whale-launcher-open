@@ -2,7 +2,12 @@
 'use strict'
 const $ = id => document.getElementById('wl-'+id)
 const bridge = window.chrome.webview
-const post = (action,value='')=>bridge.postMessage({action,value:String(value)})
+const scopedActions=new Set(['group','logout','recharge','launch','history-list','history-open','history-now','history-import'])
+const post = (action,value='')=>{
+  const message={action,value:String(value)}
+  if(scopedActions.has(action)&&state?.mode==='relay'&&state.usage?.scope)message.scope=state.usage.scope
+  bridge.postMessage(message)
+}
 const hide = (id,hidden)=>{$(id).hidden=!!hidden}
 const label = (id,text)=>{$(id).textContent=text}
 const pressed = (node,flag)=>node.setAttribute('aria-pressed',String(!!flag))
@@ -15,20 +20,29 @@ const child = (parent,tag,cls='',text='')=>{
   return n
 }
 let state,manage=false,toastTimer,showInstaller=false,channel='msix',previousFilter=''
-let accountPage=0,marketPage=0,markets=null
-const money = n=>'$'+Number(n).toFixed(2)
+let accountPage=0,showDownloads=false
+let markets=null,marketOffset=0,marketPending=false
+const money = n=>!Number.isFinite(n)?'—':n>0&&n<.01?'<$0.01':'$'+n.toFixed(2)
 function tip(message){
   label('toast',message);hide('toast',false)
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>hide('toast',true),4400)
 }
 bind('toast',()=>hide('toast',true))
-function confirmAction(title,text,action,fn){
+function confirmAction(title,text,action,fn,needsFreshUsage=false){
   label('question',title);label('detail',text);label('accept',action)
-  bind('accept',()=>{$('dialog').close();fn()})
+  $('dialog').dataset.requiresUsage=String(needsFreshUsage&&state.mode==='relay')
+  bind('accept',()=>{dismissConfirmation();fn()})
   $('dialog').showModal()
   $('stay').focus()
 }
-bind('stay',()=>$('dialog').close())
+function dismissConfirmation(){
+  if($('dialog').open)$('dialog').close()
+  delete $('dialog').dataset.market
+  bind('accept',null)
+  label('question','');label('detail','')
+}
+bind('stay',dismissConfirmation)
+$('dialog').addEventListener('cancel',dismissConfirmation)
 const showIndicator=createSideIndicator($('nav'))
 const pages=['launch','history','tools']
 function page(name){
@@ -47,9 +61,66 @@ bind('theme',()=>post('theme'))
 bind('direct',()=>post('mode','direct'));bind('relay',()=>post('mode','relay'))
 function installer(open=true){
   showInstaller=open
+  showDownloads=false
   if(open)channel=state.channel==='portable'?'portable':'msix'
   draw()
 }
+const programSource=channel=>({msix:'MSIX',portable:'便携版',local:'本机'})[channel]||'Codex'
+const programs=s=>Array.isArray(s.installations)?s.installations:[]
+const activeProgram=s=>!s.programChoiceRequired&&programs(s).find(item=>item.active&&!item.issue)
+function drawPrograms(items,showList){
+  hide('install-modes',!items.length)
+  label('show-programs','本机程序 · '+items.length)
+  pressed($('show-programs'),showList)
+  pressed($('show-downloads'),!showList)
+  hide('program-list',!showList)
+  hide('install-downloads',showList)
+  hide('location-tip',!showList)
+  hide('local',showList);hide('store',showList)
+  const list=$('program-list')
+  list.replaceChildren()
+  if(!showList)return
+  const active=activeProgram(state)
+  const rank=item=>item===active?0:!item.issue?1:item.preferred?2:3
+  for(const item of [...items].sort((a,b)=>rank(a)-rank(b))){
+    const row=child(list,'div','wl-program-row')
+    row.setAttribute('role','listitem')
+    const current=item===active
+    row.dataset.status=current?'active':item.issue?'invalid':'available'
+    const info=child(row,'div','wl-program-copy')
+    const heading=child(info,'b')
+    const title=[programSource(item.channel),item.version?'v'+item.version:''].filter(Boolean).join(' · ')
+    child(heading,'span','wl-program-label',title)
+    if(item.preferred&&!current)child(heading,'span','wl-program-prior','上次选择')
+    const name=item.name||'Codex'
+    child(info,'small','wl-program-image',name)
+    if(item.issue)child(info,'small','wl-program-issue',item.issue)
+    if(item.hasPath){
+      const path=child(row,'button','wl-text wl-program-path','查看路径')
+      path.type='button'
+      path.disabled=!!state.busy
+      path.title='查看程序位置和数据目录'
+      path.setAttribute('aria-label',title+' · '+path.title)
+      path.onclick=()=>post('installation-path',item.key)
+    }
+    if(current||item.issue){
+      child(row,'span','wl-program-status',current?'启动版本':'不可用')
+    }else{
+      const choose=child(row,'button','wl-small wl-program-use','使用')
+      choose.type='button'
+      choose.disabled=!!state.busy
+      choose.setAttribute('aria-label','使用 '+title+' · '+name)
+      choose.onclick=()=>post('choose-installation',item.key)
+    }
+  }
+}
+bind('show-programs',()=>{showDownloads=false;drawPackages()})
+bind('show-downloads',()=>{showDownloads=true;drawPackages()})
+bind('program',()=>{
+  const program=activeProgram(state)
+  if(program?.hasPath)post('installation-path',program.key)
+  else installer()
+})
 function showProgress(step){
   const phases={
     prepare:['准备安装 Codex',0],download:['正在下载 Codex',0],
@@ -70,11 +141,13 @@ function showProgress(step){
   label('stop-download',step.phase==='download'?'取消下载':'取消安装')
 }
 function drawPackages(){
-  const first=!state.version,progress=state.packageProgress,working=!!progress||state.probing
+  const first=!state.version||!!state.programChoiceRequired,progress=state.packageProgress,working=!!progress||state.probing
+  const items=programs(state)
+  const showList=!!items.length&&!showDownloads
   const local=state.localVersion
-  hide('use-local',!local||state.channel==='local'&&!first)
+  hide('use-local',items.length||!local||state.channel==='local'&&!first)
   label('local-version',(state.localName||'Codex')+' · '+(local||''))
-  label('locate-label',first?'已安装 Codex？':state.channel==='local'?'更换本机程序':'使用已有版本')
+  label('locate-label',showList?'查找其他版本':first?'已安装 Codex？':state.channel==='local'?'更换本机程序':'使用已有版本')
   for(const id of ['locate-file','locate-folder','use-local','appinstaller','retry-msix','registration-detect','pending'])$(id).disabled=!!state.busy
   hide('installer-restore',!!state.version||!state.shared?.canRestore)
   $('installer-restore').disabled=!!state.busy
@@ -84,6 +157,7 @@ function drawPackages(){
   $('install').setAttribute('aria-expanded',String(open))
   if(!open)return
   $('installer').dataset.first=String(first)
+  $('installer').dataset.programs=String(!working&&!!items.length)
   hide('close-installer',first||working)
   hide('progress',!working)
   hide('install-options',working)
@@ -91,8 +165,18 @@ function drawPackages(){
     showProgress(progress||{phase:'check',detail:'正在确认桌面端和命令行程序可用'})
     return
   }
-  label('install-title',!first?'安装与更新':state.probeIssue?'需要检查 Codex':'连接或安装 Codex')
-  label('install-intro',state.probeIssue||(!first?'选择要安装、更新或使用的版本':'可以使用已有程序，也可以在下方安装新版本。'))
+  drawPrograms(items,showList)
+  const issue=state.programChoiceRequired?'上次选择的程序不可用，请重新选择或安装。':state.probeIssue
+  if(showList){
+    label('install-title','选择启动程序')
+    label('install-intro',issue||'查看程序位置和数据目录，选择下次启动使用的版本。')
+  }else if(first&&!items.length){
+    label('install-title',issue?'需要检查 Codex':'连接或安装 Codex')
+    label('install-intro',issue||'可以使用已有程序，也可以在下方安装新版本。')
+  }else{
+    label('install-title','安装与更新')
+    label('install-intro','选择要安装或更新的版本')
+  }
   const box=$('packages')
   box.replaceChildren()
   for(const [key,title,subtitle,version] of [
@@ -111,7 +195,7 @@ function drawPackages(){
   }
   const installed=channel==='msix'?state.msix:state.unpacked
   const use=installed&&(channel!==state.channel||first)
-  hide('use-package',!use)
+  hide('use-package',!!items.length||!use)
   label('use-package',channel==='msix'?'使用 MSIX 版':'使用便携版')
   label('start-install',installed?'检查并更新':'安装 Codex')
   label('source',installed?'检测官方版本，更新前请退出 Codex':'OpenAI 官方来源 · Windows x64 · 约 745 MB')
@@ -156,25 +240,395 @@ bind('history-quick',()=>page('history'))
 function applyChosenChannel(run){
   if(!state.shared?.firstUse){run();return}
   const privacy=state.mode==='relay'?'继续对话时，相关上下文会发给 AI Whale 并按本机分组计费。':'继续对话时，相关上下文会发给官方服务。'
-  confirmAction('共用本机 Codex 目录？','将先备份，再切换到「'+historyScope(state)+'」。原项目和对话留在原处。直接打开 Codex 也会使用此通道。'+privacy+'可在「对话与项目」还原设置。','备份并继续',run)
+  confirmAction('共用本机 Codex 目录？','将先备份，再切换到「'+historyScope(state)+'」。原项目和对话留在原处。直接打开 Codex 也会使用此通道。'+privacy+'可在「对话与项目」还原设置。','备份并继续',run,true)
 }
 bind('history-now',()=>applyChosenChannel(()=>post('history-now')))
-bind('history-import',()=>confirmAction('导入旧版对话？','请先退出 Codex。将备份配置并应用「'+historyScope(state)+'」，再从旧版启动器的独立目录导入本机缺少的记录。直接打开 Codex 也会使用切换后的通道。','应用并导入',()=>post('history-import')))
-const askRestore=()=>confirmAction('还原原有设置？','请先退出 Codex。将恢复原有的提供商配置，保留本机新增的对话和项目。','还原设置',()=>post('shared-restore'))
+bind('history-import',()=>confirmAction('导入旧版对话？','请先退出 Codex。将备份配置并应用「'+historyScope(state)+'」，再从旧版启动器的独立目录导入本机缺少的记录。直接打开 Codex 也会使用切换后的通道。','应用并导入',()=>post('history-import'),true))
+const askRestore=()=>confirmAction('还原官方通道？','请先退出 Codex。将恢复官方通道，保留本机新增的对话和项目。其他管理器的通道不会自动恢复。','还原设置',()=>post('shared-restore'))
 bind('shared-restore',askRestore)
 bind('installer-restore',askRestore)
-bind('history-stop',()=>post('cancel'))
-$('history-running').addEventListener('cancel',e=>{e.preventDefault();post('cancel')})
+const switchPhases={preflight:'预检',backup:'备份',sync:'同步对话',index:'更新索引',verify:'校验',recover:'恢复',import:'导入对话',launch:'启动 Codex'}
+const switchOutcomes={done:'已完成',partial:'部分生效',failed:'失败',cancelled:'已取消'}
+const switchActive=s=>!!(s.switching&&!s.switching.message)
+const switchIssue=s=>s.switching?.phase==='partial'||s.switching?.phase==='failed'
+let stoppingHistory=false
+function stopHistory(){
+  if(!$('history-running').open||$('history-stop').disabled)return
+  stoppingHistory=true
+  $('history-stop').disabled=true
+  label('switch-hint','正在停止，请稍候。')
+  post('cancel')
+}
+bind('history-stop',stopHistory)
+$('history-running').addEventListener('cancel',e=>{e.preventDefault();stopHistory()})
+
+// The restore action is available even when the installer is the only visible page.
+function drawHistoryProgress(s){
+  const running=$('history-running'),step=s.switching
+  if(!s.historyProgress){
+    if(running.open)running.close()
+    stoppingHistory=false
+    return
+  }
+  // Reading the recent conversation list has no switch phases. The previous
+  // switch result can still be present in that case.
+  const active=switchActive(s)
+  const locked=active&&!step.canCancel
+  const phase=active&&switchPhases[step.phase]
+  const measured=phase&&Number.isSafeInteger(step.total)&&step.total>0&&
+    Number.isSafeInteger(step.done)&&step.done>=0&&step.done<=step.total
+  hide('switch-head',!phase)
+  label('switch-phase',phase||'')
+  label('history-working',s.historyProgress)
+  label('switch-count',measured?step.done+' / '+step.total:'')
+  const meter=$('switch-meter')
+  meter.hidden=!measured
+  if(measured){
+    meter.max=step.total
+    meter.value=step.done
+  }else meter.removeAttribute('value')
+  const detail=active&&step.detail!==s.historyProgress?step.detail:''
+  label('switch-detail',detail||'')
+  hide('switch-detail',!detail)
+  running.dataset.locked=String(locked)
+  $('history-stop').disabled=locked||stoppingHistory
+  label('switch-hint',locked?'此阶段不能取消，请等待完成。':stoppingHistory?'正在停止，请稍候。':'请保持 Codex 关闭。')
+  if(!running.open)running.showModal()
+}
+
+function drawSwitchResult(s){
+  const step=s.switching
+  const warning=switchIssue(s)
+  const outcome=step?.message&&(!s.shared?.pending||warning)&&switchOutcomes[step.phase]
+  hide('switch-result',!outcome)
+  label('switch-outcome',outcome||'')
+  label('switch-message',outcome?step.message:'')
+  $('switch-result').dataset.phase=outcome?step.phase:''
+  hide('installer-result',s.version||!outcome)
+  label('installer-result',outcome&&!s.version?outcome+' · '+step.message:'')
+  $('installer-result').dataset.alert=String(warning)
+}
 let recent=[],recentPage=0
-bind('view-home',()=>{
-  label('home-path',state.shared.home)
-  $('home-dialog').showModal()
+bind('view-home',()=>post('view-home'))
+bind('history-list',()=>{if(canReadHistory(state))post('history-list')})
+// This picker has no history-open, account selection or import actions.
+const diag=$('diagnostic'),choice=$('diag-choice'),source=$('diag-source')
+let diagSerial=0,diagPending='',diagPage=0,diagTotal=0,diagFilter=''
+let exportMode=false,checkedKey='',reportKey='',diagCode=''
+function diagReport(text=''){
+  const showing=!!text
+  reportKey=showing?checkedKey:''
+  label('diag-heading',showing?'匿名故障报告':exportMode?'导出一条对话':'检查一条对话')
+  hide('diag-body',showing)
+  hide('diag-privacy',showing)
+  hide('diag-report-panel',!showing)
+  label('diag-report-preview',text)
+  label('diag-report-cancel','取消')
+}
+function diagClear(){
+  checkedKey=diagCode=''
+  diagReport()
+  hide('diag-result',true)
+  label('diag-status','');label('diag-run','开始检查')
+}
+function diagControls(action=''){
+  diagPending=action
+  const waiting=!!action,previewing=!!reportKey
+  for(const name of ['source','reload','filter','search','choice'])$('diag-'+name).disabled=waiting
+  for(const name of ['copy','report'])$('diag-'+name).disabled=waiting||!checkedKey||checkedKey!==choice.value
+  $('diag-path').disabled=waiting||$('diag-picker').hidden
+  $('diag-prev').disabled=waiting||diagPage===0
+  $('diag-next').disabled=waiting||(diagPage+1)*50>=diagTotal
+  for(const name of ['run','export']){
+    $('diag-'+name).disabled=waiting||previewing||!choice.value
+    hide('diag-'+name,waiting||previewing)
+  }
+  hide('diag-close',previewing)
+  hide('diag-stop',!['source','page','check','export','save-report'].includes(action))
+  $('diag-stop').disabled=false
+  label('diag-stop',action==='export'?'取消导出':action==='check'?'取消检查':'取消')
+  hide('diag-report-cancel',!previewing||waiting)
+  hide('diag-save-report',!previewing||waiting)
+  $('diag-save-report').disabled=waiting||!reportKey||reportKey!==choice.value
+}
+function diagSend(name,value='',hint=''){
+  if(diagPending||!diag.open)return
+  if(['source','page','check'].includes(name))diagClear()
+  label('diag-status',hint)
+  diagControls(name)
+  bridge.postMessage({action:'diag-'+name,value,serial:++diagSerial})
+}
+function diagLoad(){
+  choice.replaceChildren()
+  $('diag-body').scrollTop=0
+  hide('diag-picker',true)
+  $('diag-filter').value=diagFilter=''
+  diagSend('source',source.value,'正在查找本机记录…')
+}
+function openDiagnostic(exportFirst){
+  if(diag.open)return
+  exportMode=exportFirst
+  const primary=$(exportMode?'diag-export':'diag-run')
+  const secondary=$(exportMode?'diag-run':'diag-export')
+  primary.className='wl-primary'
+  secondary.className='wl-small'
+  primary.parentElement.insertBefore(secondary,primary)
+  source.value='current'
+  diag.showModal()
+  diagLoad()
+}
+bind('diagnose',()=>openDiagnostic(false))
+bind('export-open',()=>openDiagnostic(true))
+source.onchange=diagLoad
+bind('diag-reload',diagLoad)
+bind('diag-path',()=>diagSend('path'))
+bind('diag-copy',()=>diagSend('copy'))
+bind('diag-export',()=>{if(choice.value)diagSend('export',choice.value,'请选择 Markdown 文件的保存位置。')})
+bind('diag-report',()=>{if(checkedKey&&checkedKey===choice.value)diagSend('report',checkedKey,'正在准备匿名报告…')})
+bind('diag-save-report',()=>{
+  if(reportKey&&reportKey===checkedKey&&reportKey===choice.value)
+    diagSend('save-report',reportKey,'请选择匿名报告的保存位置。')
 })
-bind('home-close',()=>$('home-dialog').close())
-$('home-dialog').addEventListener('close',()=>label('home-path',''))
-bind('history-list',()=>post('history-list'))
-const historyScope=s=>s.mode==='relay'?'AI Whale':s.profiles.find(p=>p.id===s.selected)?.title||'本机 Codex'
-const canReadHistory=s=>s.mode==='relay'?!!s.account?.enabled&&s.connected&&allowed(s.account).some(g=>g.id===s.account.group_id):!!s.verified
+function closeReport(){
+  diagReport()
+  label('diag-status',diagCode)
+  diagControls()
+  $('diag-report').focus()
+}
+bind('diag-report-cancel',closeReport)
+diag.oncancel=e=>{
+  if(reportKey){
+    e.preventDefault()
+    if(!diagPending)closeReport()
+  }
+}
+bind('diag-stop',()=>{
+  $('diag-stop').disabled=true
+  post('diag-stop');label('diag-status','正在停止…')
+})
+bind('diag-run',()=>{if(choice.value)diagSend('check',choice.value,'正在检查…')})
+choice.onchange=()=>{diagClear();diagControls()}
+function diagFind(page){
+  diagFilter=$('diag-filter').value.trim()
+  diagSend('page',page+'|'+diagFilter,'正在筛选…')
+}
+bind('diag-search',()=>diagFind(0))
+bind('diag-prev',()=>diagFind(diagPage-1))
+bind('diag-next',()=>diagFind(diagPage+1))
+$('diag-filter').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)diagFind(0)}
+$('diag-filter').oninput=()=>{
+  diagClear();choice.replaceChildren();diagControls()
+  label('diag-status','按回车或点击筛选，重新选择一条对话。')
+}
+bind('diag-close',()=>diag.close())
+diag.onclose=()=>{
+  if(diag.open)return
+  ++diagSerial;post('diag-close')
+  choice.replaceChildren();diagClear();diagControls()
+  $('diag-filter').value=diagFilter=''
+}
+function legacySources(selector,count){
+  if(selector.options.length===4+count)return
+  const selected=selector.value
+  while(selector.options.length>4)selector.remove(4)
+  for(let i=0;i<count;i++)selector.add(new Option('旧版 · 独立账号 '+(i+1),String(i)))
+  selector.value=selected
+}
+function diagReceive({serial,kind,body}){
+  if(!diag.open||!diagPending||serial!==diagSerial)return
+  if(kind==='progress'){
+    if(!$('diag-stop').disabled)label('diag-status',body)
+    return
+  }
+  if(kind==='profiles'){legacySources(source,body);return}
+  label('diag-status','')
+  if(kind==='list'&&['source','page'].includes(diagPending)){
+    diagPage=body.page;diagTotal=body.total
+    choice.replaceChildren(new Option(diagTotal?'按修改时间选择一条对话…':'没有匹配的对话',''))
+    for(const x of body.items){
+      const tags=[x.archive?'归档':'',x.zip?'压缩':'',x.conflict?'有冲突':''].filter(Boolean)
+      choice.add(new Option([x.date,'…'+x.code,...tags].join(' · '),x.key))
+    }
+    hide('diag-picker',false)
+    label('diag-count',diagTotal+' 条'+(diagTotal>50?' · 第 '+(diagPage+1)+' 页':'')+(body.unknown?' · 未识别 '+body.unknown+' 个文件':''))
+    if(!diagTotal)label('diag-status',diagFilter?'请更换筛选条件。':'请核对目录。此处只列出本机可识别的记录文件。')
+    else if(diagFilter&&diagTotal===1){choice.selectedIndex=1}
+  }else if(kind==='result'&&diagPending==='check'&&choice.value){
+    checkedKey=choice.value
+    for(const field of ['conclusion','advice','raw','index','paging','project'])label('diag-'+field,body[field])
+    label('diag-run','重新检查');hide('diag-result',false)
+    diagCode='检查代码 · '+body.code
+    label('diag-status',diagCode)
+  }else if(kind==='report'&&diagPending==='report'&&checkedKey===choice.value&&typeof body==='string'&&body){
+    diagReport(body)
+  }else if(kind==='notice'||kind==='error'){
+    label('diag-status',body)
+    if(diagPending==='save-report')label('diag-report-cancel','返回')
+  }else return
+  diagControls()
+  if(kind==='result')$('diag-body').scrollTop=$('diag-body').scrollHeight
+  if(kind==='report'){
+    $('diag-report-preview').scrollTop=0
+    $('diag-report-preview').focus()
+  }
+}
+// The native preview owns the snapshot. Path dialogs use opaque keys only.
+const preview=$('preview-dialog'),previewSource=$('preview-source'),previewFilter=$('preview-filter')
+const previewList=$('preview-list'),previewBody=$('preview-body')
+let previewSerial=0,previewPending='',projectPage=0,threadPage=0,previewTotal=0,projectKey=''
+function previewClear(){
+  projectKey=''
+  threadPage=previewTotal=0
+  previewList.replaceChildren()
+  for(const id of ['body','nav','actions','detail','search-bar'])hide('preview-'+id,true)
+  for(const id of ['count','status','warning','original','candidate','summary'])label('preview-'+id,'')
+  label('preview-pick','选择新目录')
+}
+function previewControls(action=''){
+  previewPending=action
+  const busy=!!action,cancellable=busy&&action!=='path'
+  const page=projectKey?threadPage:projectPage
+  for(const id of ['source','reload','filter','search','back','path','pick'])$('preview-'+id).disabled=busy
+  for(const row of previewList.querySelectorAll('button'))row.disabled=busy
+  hide('preview-stop',!cancellable);hide('preview-reload',cancellable)
+  label('preview-stop',action==='source'?'取消扫描':'取消')
+  $('preview-stop').disabled=action==='stop'
+  $('preview-prev').disabled=busy||page===0
+  $('preview-next').disabled=busy||(page+1)*20>=previewTotal
+}
+function previewSend(action,value='',hint=''){
+  if(!preview.open||(previewPending&&action!=='stop'))return
+  label('preview-status',hint)
+  previewControls(action)
+  bridge.postMessage({action:'preview-'+action,value:String(value),serial:++previewSerial})
+}
+function previewLoad(){
+  previewClear()
+  projectPage=0
+  previewFilter.value=''
+  label('preview-reload',previewSource.value==='browse'?'重新选择':'重新扫描')
+  previewSend('source',previewSource.value,'正在扫描本机项目…')
+}
+function previewFind(page){
+  previewClear()
+  previewSend('page',page+'|'+previewFilter.value.trim(),'正在读取项目列表…')
+}
+function previewPage(delta){
+  if(projectKey)previewSend('threads',projectKey+'|'+(threadPage+delta),'正在读取关联对话…')
+  else previewFind(projectPage+delta)
+}
+bind('preview-open',()=>{
+  if(preview.open)return
+  previewSource.value='current'
+  preview.showModal()
+  previewLoad()
+})
+previewSource.onchange=previewLoad
+bind('preview-reload',previewLoad)
+bind('preview-stop',()=>{previewClear();previewSend('stop','','正在取消…')})
+bind('preview-search',()=>previewFind(0))
+previewFilter.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)previewFind(0)}
+previewFilter.oninput=()=>{
+  previewList.replaceChildren()
+  hide('preview-body',true);hide('preview-nav',true)
+  label('preview-status','按回车或点击筛选，更新项目列表。')
+}
+bind('preview-prev',()=>previewPage(-1))
+bind('preview-next',()=>previewPage(1))
+bind('preview-back',()=>previewFind(projectPage))
+bind('preview-path',()=>previewSend('path',projectKey))
+bind('preview-pick',()=>previewSend('pick',projectKey,'请选择项目的新目录。'))
+bind('preview-close',()=>preview.close())
+preview.onclose=()=>{
+  if(preview.open)return
+  previewClear();previewControls()
+  previewFilter.value=''
+  previewSource.value='current'
+  legacySources(previewSource,0)
+  bridge.postMessage({action:'preview-close',value:'',serial:++previewSerial})
+}
+function previewRow(item,detail){
+  const row=child(previewList,'button',detail?'wl-preview-thread':'wl-preview-project')
+  row.type='button'
+  const tags=[]
+  if(detail){
+    child(row,'b','','…'+item.code+' · '+item.relation)
+    if(item.parent)tags.push('父对话 …'+item.parent)
+    if(item.children)tags.push('子对话 '+item.children)
+    if(item.compressed)tags.push('压缩分片 '+item.compressed)
+    if(item.archived)tags.push('已归档')
+    row.setAttribute('aria-haspopup','dialog')
+    row.onclick=()=>previewSend('path',item.key)
+  }else{
+    child(row,'b','',item.label)
+    tags.push(item.status,item.count+' 条对话')
+    row.onclick=()=>previewSend('select',item.key,'正在核对项目与关联对话…')
+  }
+  const issue=detail?item.issue:item.conflicts?item.conflicts+' 项冲突':''
+  if(tags.length||issue){
+    const meta=child(row,'small','',tags.join(' · '))
+    if(issue)child(meta,'span','wl-preview-alert',(tags.length?' · ':'')+issue)
+  }
+  child(row,'span','',detail?'查看路径 ›':'预览 ›')
+}
+function previewReceive({serial,kind,body}){
+  if(!preview.open||serial!==previewSerial||!previewPending)return
+  if(kind==='progress'){label('preview-status',body);return}
+  if(kind==='profiles'){legacySources(previewSource,body);return}
+  if(kind==='error'||kind==='notice'){
+    if(kind==='error'||previewPending==='source'||previewPending==='stop')previewClear()
+    label('preview-status',body)
+    previewControls()
+    return
+  }
+  const detail=kind==='detail'
+  if(!detail&&kind!=='list')return
+  previewClear()
+  previewTotal=body.total
+  if(detail){
+    projectKey=body.key
+    threadPage=body.page
+    label('preview-original',[body.label,body.status].join(' · '))
+    label('preview-candidate',body.candidate?[body.candidate,body.candidateStatus].filter(Boolean).join(' · '):'尚未选择')
+    label('preview-pick',body.candidate?'重选目录':'选择新目录')
+    label('preview-summary','直接关联 '+body.affected+' 条 · 父子关联 '+body.related+' 条 · 压缩分片 '+body.compressed+' 个 · 已归档 '+body.archived+' 条')
+    label('preview-warning',[body.conflicts?body.conflicts+' 项冲突':'',...body.warnings].filter(Boolean).join('\n'))
+  }else{
+    projectPage=body.page
+    label('preview-warning',[body.unknown?body.unknown+' 个文件未识别':'',body.warning].filter(Boolean).join('\n'))
+  }
+  hide('preview-actions',!detail);hide('preview-detail',!detail);hide('preview-search-bar',detail)
+  hide('preview-body',false);hide('preview-nav',!body.total)
+  previewList.setAttribute('aria-label',detail?'关联对话':'项目列表')
+  for(const item of body.items)previewRow(item,detail)
+  if(!body.total)child(previewList,'p','',detail?'没有可列出的对话。':previewFilter.value.trim()?'未找到匹配的项目，请更换筛选条件。':'未找到可识别的项目，请核对记录目录。')
+  label('preview-count',body.total+(detail?' 条对话':' 个项目')+' · 第 '+(body.page+1)+' / '+Math.max(1,Math.ceil(body.total/20))+' 页')
+  previewBody.scrollTop=0
+  previewControls()
+}
+const currentRoute=s=>s.shared?.pending?'待还原':({direct:'官方',relay:'AI Whale',external:'其他配置'})[s.shared?.mode]||'未确认'
+const switchable=s=>!s.identity||!!s.identity.supportsSwitching
+// A client may expose the one active account's ID without supporting a switch.
+const selectedId=s=>s.identity?.singleAccount&&s.identity.verified&&s.verified&&s.selected===s.identity.activeId?'':s.selected||''
+const missingChoice=s=>!!(s.identity&&selectedId(s)&&(!s.verified||!switchable(s)||!s.profiles.some(p=>p.id===s.selected)))
+function historyScope(s){
+  if(s.mode==='relay')return 'AI Whale'
+  if(missingChoice(s))return '账号待核对'
+  const selected=s.profiles.find(p=>p.id===selectedId(s))
+  const summary=selected?selected.summary:s.identity?.verified?s.defaultSummary:null
+  return [selected?.title||'本机 Codex',summary?.workspace].filter(Boolean).join(' · ')
+}
+const usageState=s=>s.usage?.state||(s.account?'ready':'idle')
+const needsLogin=s=>!s.connected||['revoked','expired'].includes(usageState(s))
+const freshUsage=s=>!needsLogin(s)&&usageState(s)==='ready'
+const canChooseGroup=s=>freshUsage(s)&&(!s.usage||s.usage.canChange===true)
+function canApply(s){
+  if(s.mode!=='relay')return !!s.verified&&!missingChoice(s)
+  if(!freshUsage(s)||!s.account?.enabled||s.usage&&!s.usage.canLaunch)return false
+  const group=allowed(s.account).find(g=>g.id===s.account.group_id)
+  return !!group&&(group.subscription===true||group.subscription===false&&s.account.balance>0)
+}
+const canReadHistory=s=>!!s.version&&!s.programChoiceRequired&&canApply(s)&&!s.shared?.pending&&(s.mode==='relay'||s.identity?.canResume!==false)
 function drawRecent(){
   if(!$('recent-dialog').open)return
   const keyword=$('recent-search').value.toLowerCase().trim()
@@ -192,16 +646,14 @@ function drawRecent(){
     const row=child(list,'button','wl-recent-row')
     row.type='button'
     row.title=item.title
-    row.disabled=!!state.busy
+    row.disabled=!!state.busy||!canReadHistory(state)
     child(row,'b','',item.title)
     child(row,'time','',item.date)
     child(row,'span','','打开 ↗')
     row.onclick=()=>{
-      if(state.busy)return
-      applyChosenChannel(()=>{
-        post('history-open',item.id)
-        $('recent-dialog').close()
-      })
+      if(state.busy||!$('recent-dialog').open||!row.isConnected||!canReadHistory(state))return
+      post('history-open',item.id)
+      $('recent-dialog').close()
     }
   }
 }
@@ -216,11 +668,78 @@ $('recent-dialog').addEventListener('close',()=>{
   label('recent-scope','')
   post('history-dismiss')
 })
-bind('scan',()=>{if(markets)drawMarkets(null);else post('scan')})
+bind('scan',()=>{if(markets)drawMarkets(null);else requestMarket('scan')})
+bind('market-rescan',()=>requestMarket('scan'))
 bind('update',()=>post('check'));bind('check',()=>post('check'));bind('releases',()=>post('releases'))
-bind('upgrade',()=>confirmAction('下载 '+state.latest+'？','将核验发布签名和文件完整性。下载完成后请退出启动器，'+(state.portable?'解压新版便携包到新目录。':'运行新版安装包完成更新。'),'下载更新',()=>post('download')))
-bind('refresh',()=>post('refresh'));bind('devices',()=>post('devices'))
-bind('recharge',()=>confirmAction('前往安全收银台？','请确认浏览器当前登录的是 '+(state.account.email||state.account.name)+'。付款后返回这里刷新余额。','打开收银台',()=>post('recharge')))
+const updateDialog=$('launcher-update'),launcherVersion=$('update').textContent
+const separateRelease=s=>s.portable===false&&launcherVersion.includes('-beta.')
+const updatePhases={prepare:'正在核对版本',download:'正在下载更新',verify:'正在验证更新包',restart:'正在准备重启'}
+let stoppingUpdate=false
+function drawLauncherUpdate(step){
+  const {phase,received,total}=step
+  const download=phase==='download',meter=$('update-meter')
+  const done=Number.isSafeInteger(received)&&received>=0?received:0
+  const measured=download&&Number.isSafeInteger(total)&&total>0&&done<=total
+  const mb=n=>(n/1048576).toFixed(1)+' MB'
+  const separate=separateRelease(state)
+  label('update-target',launcherVersion+' → '+state.latest)
+  const title=stoppingUpdate?'正在取消下载':updatePhases[phase]
+  if($('update-phase').textContent!==title)label('update-phase',title)
+  label('update-percent',measured?Math.floor(100*done/total)+'%':'')
+  if(measured){
+    meter.max=total
+    meter.value=done
+  }else meter.removeAttribute('value')
+  const detail=download?(measured?mb(done)+' / '+mb(total):'已下载 '+mb(done)):
+    phase==='restart'?'即将退出当前启动器':phase==='verify'?'检查文件完整性':'检查发布签名'
+  label('update-bytes',detail)
+  label('update-hint',separate?'将单独安装并打开正式版，保留当前测试版。':
+    '验证通过后将自动安装并重新打开启动器。')
+  const cancel=$('stop-update')
+  cancel.hidden=!step.cancellable
+  cancel.disabled=cancel.hidden||stoppingUpdate
+  if(!updateDialog.open)updateDialog.showModal()
+  if(cancel.disabled&&document.activeElement!==$('update-phase'))$('update-phase').focus()
+}
+function drawUpdate(s){
+  const separate=separateRelease(s),available=!!s.latest
+  const info=separate?'单独安装正式版，保留测试版':'自动安装并重启启动器'
+  hide('banner',!available)
+  hide('update',available)
+  hide('check',available)
+  hide('apply-update',!available)
+  label('upgrade-target',s.latest)
+  hide('upgrade-beta',!separate)
+  label('update-label',(s.portable?'便携版':'安装版')+' · '+(available?s.latest+' · '+info:s.updateLabel))
+  for(const id of ['upgrade','apply-update']){
+    $(id).title='更新至 '+s.latest+' · '+info
+    $(id).disabled=!!s.busy||!!s.checking||!available
+  }
+  for(const id of ['update','check'])$(id).disabled=!!s.checking||!!s.busy
+  if(s.busy&&s.launcherUpdate)drawLauncherUpdate(s.launcherUpdate)
+  if(!s.busy&&updateDialog.open){
+    stoppingUpdate=false
+    updateDialog.close()
+  }
+}
+function startUpdate(){
+  if(!state.latest||state.busy||state.checking||updateDialog.open)return
+  drawLauncherUpdate({phase:'prepare',cancellable:false})
+  post('download')
+}
+function stopUpdate(){
+  if(!updateDialog.open||$('stop-update').disabled)return
+  stoppingUpdate=true
+  $('stop-update').disabled=true
+  label('update-phase','正在取消下载')
+  $('update-phase').focus()
+  post('cancel')
+}
+bind('upgrade',startUpdate);bind('apply-update',startUpdate)
+bind('stop-update',stopUpdate)
+updateDialog.addEventListener('cancel',e=>{e.preventDefault();stopUpdate()})
+bind('refresh',()=>post('refresh'));bind('devices',()=>post('devices'));bind('limits',()=>post('limits'))
+bind('recharge',()=>confirmAction('前往安全收银台？','请确认浏览器当前登录的是 '+(state.account.email||state.account.name||'同一个站内账号')+'。付款后返回启动器，将自动刷新余额。','打开收银台',()=>post('recharge'),true))
 const logout=()=>confirmAction('撤销本机授权？','当前电脑将无法再发起新的 AI Whale 请求。已开始的请求仍会结算，其他设备不受影响。','撤销并退出',()=>post('logout'))
 bind('logout',logout);bind('forget',logout)
 bind('cancel-pair',()=>post('cancel'))
@@ -246,9 +765,24 @@ function pageSize(){
 function drawProfiles(){
   const box=$('list')
   box.replaceChildren()
-  const items=[{id:'',title:'本机 Codex',summary:state.defaultSummary},...state.profiles]
-  label('account-count',state.profiles.length?'已保存 '+state.profiles.length:'')
-  const current=officialAccounts.nativeAuthSelection({selection:{mode:'account',accountRef:state.selected||''}})
+  const auth=state.identity
+  const profiles=switchable(state)?state.profiles:[]
+  const actual=!auth||auth.verified?state.defaultSummary:null
+  const items=[{id:'',title:'本机 Codex',summary:actual},...profiles]
+  if(!profiles.length){manage=false;editing=''}
+  const target=auth?'启动账号 · '+historyScope(state):'ChatGPT 账号'
+  label('target',target)
+  $('target').title=target
+  label('account-count',profiles.length?'已保存 '+profiles.length:'')
+  const known=[actual?.email,actual?.workspace].filter(Boolean).join(' · ')
+  const help=!auth?'本机登录由 Codex 管理。旧版账号需在浏览器重新授权一次。':
+    auth.verified?'当前官方登录 · '+(known||'已确认本机登录'):auth.issue||'尚未确认当前官方登录'
+  label('official-help',help)
+  $('official-help').title=help
+  $('official-help').dataset.verified=String(!!auth?.verified)
+  hide('add',!switchable(state))
+  const current=officialAccounts.nativeAuthSelection({selection:{mode:'account',accountRef:selectedId(state)}})
+  const currentInList=auth?.activeId&&profiles.some(p=>p.id===auth.activeId)
   box.setAttribute('aria-busy',String(!!state.authTitle))
   const size=pageSize()
   const filter=[size,state.selected,items.length].join(':')
@@ -262,7 +796,7 @@ function drawProfiles(){
   label('account-page',(accountPage+1)+' / '+pages)
   $('account-prev').disabled=accountPage===0
   $('account-next').disabled=accountPage===pages-1
-  hide('manage',!state.profiles.length)
+  hide('manage',!profiles.length)
   label('manage',manage?'完成':'管理')
   pressed($('manage'),manage)
   hide('official-wait',!state.authTitle)
@@ -270,7 +804,7 @@ function drawProfiles(){
   hide('list',!!state.authTitle||!!editing)
   hide('official-actions',!!state.authTitle || !state.version || !!editing)
   label('official-title','正在登录「'+state.authTitle+'」')
-  hide('official-login',!!state.verified)
+  hide('official-login',!!state.verified||!!auth?.verified)
   label('official-login','浏览器登录 ↗')
   for(const item of items.slice(accountPage*size,(accountPage+1)*size)){
     const row=child(box,'div','wl-profile-row cx-row cx-row-clickable')
@@ -278,10 +812,10 @@ function drawProfiles(){
     b.type='button'
     const identity='account:'+item.id
     const selected=current===identity
+    const confirmed=!!auth?.verified && (item.id?item.id===auth.activeId:!currentInList)
     const {email,workspace,plan}=item.summary||{}
     const title=officialAccounts.savedAuthLabel({id:item.id,name:item.title,email,workspaceId:workspace})+(item.id?'':' · 跟随 Codex 当前登录')
     b.title=title
-    b.setAttribute('aria-label',[title,plan].filter(Boolean).join(' · '))
     pressed(b,selected)
     if(selected)row.dataset.selected='true'
     child(b,'span','wl-avatar cx-row-icon',Array.from(item.title)[0])
@@ -290,12 +824,21 @@ function drawProfiles(){
     child(line,'strong','',item.title)
     if(plan)child(line,'span','wl-plan cx-badge',plan)
     const details=[email,workspace].filter(Boolean).join(' · ')
-    const fallback=selected?(state.verified?'已登录 ChatGPT':'启动时确认官方登录'):'切换时确认登录'
-    child(user,'span','cx-row-detail',item.id?details||fallback:'跟随当前登录'+(details?' · '+details:''))
-    const status=child(b,'span','wl-status',selected?'已选中':'选择')
-    status.dataset.tone=selected?'ok':''
+    const fallback=selected?(confirmed?'已登录 ChatGPT':'启动时确认官方登录'):'切换时确认登录'
+    const follow=auth?.singleAccount?'当前版本仅支持本机登录':'跟随当前登录'
+    child(user,'span','cx-row-detail',item.id?details||fallback:follow+(details?' · '+details:''))
+    const mark=!auth?(selected?'已选中':'选择'):
+      confirmed?(missingChoice(state)?'使用当前登录':'当前登录'):selected?(item.id?'待应用':auth.verified?'启动使用':'待确认'):'选择'
+    const status=child(b,'span','wl-status',mark)
+    status.dataset.tone=confirmed?'ok':selected?'target':''
+    b.setAttribute('aria-label',[title,plan,mark].filter(Boolean).join(' · '))
     b.disabled=state.busy
+    if(auth&&!switchable(state)&&!selectedId(state)){
+      b.setAttribute('aria-disabled','true')
+      row.classList.remove('cx-row-clickable')
+    }
     b.onclick=()=>{
+      if(b.getAttribute('aria-disabled')==='true')return
       const chosen=officialAccounts.loginIdentityArgs(identity)
       if(chosen.kind==='account')post('select',chosen.accountRef)
     }
@@ -319,7 +862,11 @@ for(let j=0;j<23;j++){
   $('waves').append(wave)
 }
 function allowed(a){
-  return [3,6,25].map(id=>(a.groups||[]).find(g=>g.id===id)).filter(Boolean)
+  if(!Array.isArray(a.groups))return []
+  return [3,6,25].flatMap(id=>{
+    const entries=a.groups.filter(g=>g?.id===id)
+    return entries.length===1&&typeof entries[0].subscription==='boolean'?entries:[]
+  })
 }
 function drawGroups(a){
   const box=$('tiers')
@@ -330,7 +877,7 @@ function drawGroups(a){
     const selected=a.group_id===g.id
     const level=({3:'low',6:'mid',25:'high'})[g.id]
     const b=child(box,'button','wl-tier wl-'+level)
-    b.disabled=state.busy
+    b.disabled=!!state.busy||!canChooseGroup(state)
     pressed(b,selected)
     const plate=child(b,'b','wl-plate')
     const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
@@ -339,67 +886,195 @@ function drawGroups(a){
     svg.append(path);plate.append(svg,({low:'低价',mid:'标准',high:'高阶'})[level])
     child(b,'i')
     const info=child(b,'span')
-    child(info,'strong','',Number(g.rate.toFixed(5))+'×')
+    const rate=Number.isFinite(g.rate)&&g.rate>=0?g.rate+'×':'—'
+    child(info,'strong','',rate)
     child(info,'small','',g.subscription?'订阅':'余额')
     child(b,'div','group-name',g.name)
+    const detail=rate==='—'?'暂时无法读取文本倍率':'当前文本倍率 '+rate
+    b.title=g.name+' · '+(g.subscription?'订阅':'余额')+' · '+detail+'，按实际用量计费'
     b.onclick=()=>{
-      if(selected)return
-      confirmAction((a.group_id?'切换到':'选择')+'「'+g.name+'」？','仅这台电脑使用此分组。'+(g.subscription?'使用订阅额度。':'从账户余额扣费。')+'当前文本倍率 '+g.rate+'×，已开始的请求不变。',a.group_id?'确认切换':'确认选择',()=>post('group',g.id))
+      if(selected||a!==state.account||!canChooseGroup(state))return
+      confirmAction((a.group_id?'切换到':'选择')+'「'+g.name+'」？','仅这台电脑使用此分组。'+(g.subscription?'使用订阅额度。':'从账号余额扣费。')+detail+'。下一次请求开始生效，已开始的请求不变。',a.group_id?'确认切换':'确认选择',()=>post('group',g.id),true)
     }
   }
 }
-bind('market-prev',()=>{marketPage--;drawMarkets(markets)})
-bind('market-next',()=>{marketPage++;drawMarkets(markets)})
+// Show timestamps in local time. Only the site knows its billing day.
+function localTime(value,withYear=false){
+  if(!value)return ''
+  const t=new Date(value)
+  if(!Number.isFinite(t.valueOf()))return ''
+  const pad=n=>String(n).padStart(2,'0')
+  return (withYear?t.getFullYear()+'/':'')+pad(t.getMonth()+1)+'/'+pad(t.getDate())+' '+pad(t.getHours())+':'+pad(t.getMinutes())
+}
+function usageHint(s){
+  if(needsLogin(s))return '请先登录 AI Whale'
+  if(s.usage?.issue)return s.usage.issue
+  if(!freshUsage(s))return usageState(s)==='loading'?'正在核对余额和本机分组…':'请刷新账户后再试'
+  const group=s.account&&allowed(s.account).find(g=>g.id===s.account.group_id)
+  if(!group)return '请先选择本机分组'
+  if(!s.account.enabled)return '本机暂不可用，请核对授权、分组或限额'
+  if(!group.subscription){
+    if(!Number.isFinite(s.account.balance))return '共享余额暂不可用，请刷新账户'
+    if(s.account.balance<=0)return '共享余额不足，请充值或选择可用订阅'
+  }
+  return '请刷新账户并核对本机分组'
+}
+function drawWallet(s){
+  const a=s.mode==='relay'&&!needsLogin(s)?s.account:null
+  hide('wallet',!a);hide('pricing',!a)
+  // Clear private text and previous buttons even when the launch screen is hidden.
+  if(!a){
+    for(const id of ['user','email','money','spent','expires','usage-status']){
+      label(id,'');$(id).removeAttribute('title')
+    }
+    $('tiers').replaceChildren()
+    return
+  }
+  for(const [id,text] of [['user',a.name||'AI Whale'],['email',a.email||'']]){
+    label(id,text);$(id).title=text
+  }
+  const status=usageState(s),current=freshUsage(s)
+  const updated=localTime(s.usage?.updatedAt),expires=localTime(s.usage?.expiresAt,true)
+  const caption=({ready:'已更新',loading:'刷新中',stale:'数据已过期',offline:'离线',error:'刷新失败'})[status]||'待刷新'
+  const when=updated?(current?' ':' · 上次更新 ')+updated:''
+  label('usage-status',caption+when)
+  $('usage-status').dataset.state=status
+  $('usage-status').title=[s.usage?.issue,updated?'上次更新 '+localTime(s.usage.updatedAt,true)+'（本地时间）':''].filter(Boolean).join(' · ')
+  label('expires',expires?'本机授权至 '+expires:'授权到期时间暂不可用')
+  $('expires').title=$('expires').textContent+'（本地时间）'
+  label('balance-label',current?'账号共享余额':'上次共享余额')
+  label('spent-label',current?'账号今日消费':'账号日消费')
+  for(const [id,amount] of [['money',a.balance],['spent',current?a.today:null]]){
+    label(id,money(amount))
+    $(id).dataset.long=String($(id).textContent.length>10)
+    $(id).title=(id==='spent'?'全账号消费，按网站统计日汇总':'同一账号的所有设备共用余额')+' · '+(Number.isFinite(amount)?amount+' 美元':'暂不可用')
+  }
+  $('refresh').disabled=$('logout').disabled=!!s.busy||status==='loading'
+  $('recharge').disabled=!!s.busy||!current
+  drawGroups(a)
+}
+function drawRelay(s){
+  const status=usageState(s),login=needsLogin(s),pair=!!s.code
+  const a=!login&&s.account
+  hide('guide',!!a);hide('cancel-pair',!pair);hide('code',!pair);hide('forget',login)
+  label('code',s.code)
+  const title=({expired:'授权已过期',revoked:'授权已失效',loading:'正在刷新账户…',offline:'暂时离线',error:'账户刷新失败',stale:'账户数据已过期'})[status]
+  label('guide-title',pair?'核对本机配对码':title||(login?'登录 AI Whale':'正在连接 AI Whale'))
+  const info=pair?'请核对同一次登录的配对码并确认。5 分钟内有效。':s.usage?.issue||
+    (login?'直接在此窗口输入中转站邮箱和密码，登录后核对配对码。':status==='loading'?'正在核对本机授权、余额和分组。':'暂时无法读取账户数据，请检查连接后刷新。')
+  label('guide-info',info);$('guide-info').title=info
+  hide('browser',!login);hide('internal',!pair)
+  label('browser',pair?'重新打开授权页 ↗':'使用系统浏览器 ↗')
+  $('browser').disabled=s.busy&&!pair
+  $('forget').disabled=!!s.busy||status==='loading'
+  if(!a){
+    $('primary').disabled=!!s.busy||status==='loading'
+    return [pair?'等待登录确认…':login?'在此窗口登录':status==='loading'?'正在刷新…':'刷新账户','每台电脑独立授权，可在网站随时撤销']
+  }
+  const ready=canApply(s)
+  $('primary').disabled=!!s.busy||!ready
+  if(ready)return ['启动 Codex','启动后，同目录的原版 Codex 也通过 AI Whale 计费']
+  if(freshUsage(s)&&!allowed(a).some(g=>g.id===a.group_id)){
+    return [allowed(a).length?'请先选择本机分组':'暂无可用 GPT 分组','选择只在这台电脑生效，其他设备保持原分组']
+  }
+  return ['启动 Codex',usageHint(s)]
+}
+const marketCount=()=>innerHeight<620?2:4
+function marketControls(){
+  const enabled=!state.busy&&!marketPending&&!!state.version
+  $('scan').disabled=$('market-rescan').disabled=!enabled
+  const count=marketCount(),start=Math.floor(marketOffset/count)*count
+  $('market-prev').disabled=!enabled||start===0
+  $('market-next').disabled=!enabled||!markets||start+count>=markets.length
+  for(const button of $('results').querySelectorAll('button'))button.disabled=!enabled
+}
+function requestMarket(action,value){
+  if(marketPending||state.busy||!state.version)return
+  marketPending=true
+  if(action==='scan')drawMarkets(null)
+  marketControls()
+  post(action,value)
+}
+function turnMarket(delta){
+  const count=marketCount()
+  const offset=(Math.floor(marketOffset/count)+delta)*count
+  if(!markets||marketPending||state.busy||offset<0||offset>=markets.length)return
+  marketOffset=offset
+  drawMarkets(markets)
+}
+bind('market-prev',()=>turnMarket(-1))
+bind('market-next',()=>turnMarket(1))
 function drawMarkets(list){
-  if(markets!==list)marketPage=0
+  if(markets!==list){
+    marketOffset=0
+    if($('dialog').dataset.market)dismissConfirmation()
+  }
   markets=list
   const box=$('results');box.replaceChildren()
-  for(const id of ['results','advice','market-nav'])hide(id,!list)
+  for(const id of ['results','advice','market-nav','market-rescan'])hide(id,!list)
   label('scan',list?'收起':'开始检测')
+  $('scan').setAttribute('aria-expanded',String(!!list))
   $('toolbox').dataset.results=String(!!list)
-  if(!list)return
-  const count=innerHeight<620?2:4,pages=Math.max(1,Math.ceil(list.length/count))
-  marketPage=Math.max(0,Math.min(pages-1,marketPage))
+  if(!list){label('market-page','');label('advice','');return}
+  // Retain the first visible item when a resize changes the page size.
+  const count=marketCount(),pages=Math.ceil(list.length/count)
+  const index=Math.floor(marketOffset/count)
+  // Keep the navigation in place on a short final page.
+  box.style.gridTemplateRows=pages>1?'repeat('+count+', minmax(36px, auto))':''
   hide('market-nav',pages<=1)
-  label('market-page',(marketPage+1)+' / '+pages)
-  $('market-prev').disabled=marketPage===0
-  $('market-next').disabled=marketPage===pages-1
+  label('market-page',pages>1?(index+1)+' / '+pages+' · 共 '+list.length+' 项':'')
   label('advice',list.length?'仅处理本机 Codex 插件目录。可用插件和权限以 Codex 为准。':'未发现可用来源，请检查 Codex 版本。')
-  for(const entry of list.slice(marketPage*count,(marketPage+1)*count)){
+  for(const entry of list.slice(index*count,(index+1)*count)){
     const row=child(box,'div','wl-check')
+    row.setAttribute('role','listitem')
     child(row,'span','',entry.name).title=entry.name
-    child(row,'b','',entry.status).dataset.ok=String(!!entry.ok)
+    const status=child(row,'b','',entry.status)
+    status.title=entry.status
+    status.dataset.ok=String(!!entry.ok)
     if(!entry.repair)continue
     const verb=entry.curated?(entry.ok?'重建':entry.status==='未初始化'?'初始化':'修复'):'刷新'
     const button=child(row,'button','wl-small',verb)
-    button.disabled=!!state.busy
+    button.setAttribute('aria-label',verb+'「'+entry.name+'」')
     button.onclick=()=>{
+      if(!button.isConnected||marketPending||state.busy||list!==markets)return
+      $('dialog').dataset.market='true'
       if(entry.curated){
-        confirmAction(verb+'官方插件目录？','将从 GitHub 下载约 34 MB 的 OpenAI 插件目录并校验，原目录会另存为备份。此操作不会安装插件。请先保存任务并退出 Codex。','确认'+verb,()=>post('repair-catalog'))
+        confirmAction(verb+'官方插件目录？','将从 GitHub 下载约 34 MB 的 OpenAI 插件目录并校验，原目录会另存为备份。此操作不会安装插件。请先保存任务并退出 Codex。','确认'+verb,()=>requestMarket('repair-catalog'))
       }else{
-        confirmAction('刷新「'+entry.name+'」？','将调用 Codex 的市场更新命令，从该来源下载最新清单。只继续操作你信任的来源。','确认刷新',()=>post('repair',entry.name))
+        confirmAction('刷新「'+entry.name+'」？','将调用 Codex 的市场更新命令，从该来源下载最新清单。只继续操作你信任的来源。请先保存任务并退出 Codex。','确认刷新',()=>requestMarket('repair',entry.name))
       }
     }
   }
+  marketControls()
 }
 function drawHistory(s,scope){
   const shared=s.shared||{}
   const report=shared.report, result=s.history
-  const current=({direct:'官方',relay:'AI Whale',external:'其他配置'})[shared.mode]||'未确认'
-  hide('view-home',!shared.home)
-  const warning=!!(shared.pending||result?.warnings||report?.missing||report?.locked||report?.encrypted)
-  const ready=canReadHistory(s)
-  label('history-label',shared.pending?'需要还原设置':warning?'查看本机记录':shared.firstUse?'本机记录说明':'共用本机记录')
+  const current=currentRoute(s)
+  hide('view-home',!shared.hasHome)
+  const switchWarning=switchIssue(s)
+  const warning=!!(shared.pending||switchWarning||result?.warnings||report?.missing||report?.locked||report?.encrypted)
+  const ready=canApply(s)
+  label('history-label',shared.pending?'需要还原设置':switchWarning?'查看切换结果':warning?'查看本机记录':shared.firstUse?'本机记录说明':'共用本机记录')
   $('history-quick').dataset.state=warning?'warning':shared.firstUse?'new':'on'
   label('history-badge',shared.pending?'上次切换中断':'当前通道 · '+current)
   $('history-badge').dataset.tone=warning?'warn':shared.mode==='external'?'neutral':'ok'
-  label('official-help','本机登录由 Codex 管理。旧版账号需在浏览器重新授权一次。')
-  const status=shared.pending?'操作中断，请先还原设置':ready?'已选「'+scope+'」 · 请先退出 Codex':s.mode==='relay'?'请先登录 AI Whale 并选择分组':'请先登录官方账号'
+  label('history-impact',s.mode==='relay'
+    ?'切换后，直接打开 Codex 也会通过 AI Whale 续聊，相关上下文会发送给 AI Whale，并按本机分组计费。'
+    :'切换后，直接打开 Codex 也会使用官方通道。续聊时，相关上下文会发送给官方服务。')
+  const switchReady=ready||(s.mode==='direct'&&!missingChoice(s)&&shared.mode==='external'&&s.version)
+  const status=shared.pending?'操作中断，请先还原设置':switchReady&&shared.mode==='external'?'切换时将备份并覆盖旧通道':
+    ready?'已选「'+scope+'」 · 请先退出 Codex':s.mode==='relay'?usageHint(s):missingChoice(s)?'请返回启动页重新选择账号':'请先登录官方账号'
   label('history-now-summary',status)
   $('history-now-summary').title=status
-  label('shared-restore-summary',shared.canRestore?'恢复原通道，保留新增的对话':'暂无可还原的通道设置')
+  label('shared-restore-summary',shared.canRestore?'恢复官方通道，保留新增的对话':'暂无可还原的通道设置')
   $('shared-restore').disabled=!!s.busy||!shared.canRestore
-  for(const name of ['history-now','history-list','history-import'])$(name).disabled=!!s.busy||!ready||!!shared.pending
+  $('diagnose').disabled=!!s.busy
+  $('export-open').disabled=!!s.busy
+  $('preview-open').disabled=!!s.busy
+  $('history-now').disabled=!!s.busy||!switchReady||!!shared.pending
+  $('history-list').disabled=!!s.busy||!canReadHistory(s)
+  $('history-import').disabled=!!s.busy||!ready||!!shared.pending
   const details=[]
   if(report){
     details.push('已扫描 '+report.scanned+' 条 · 已调整 '+report.changed+' 条 · 更新索引 '+report.rows+' 行')
@@ -424,18 +1099,18 @@ function drawHistory(s,scope){
     if(result.filtered)lines.push(result.filtered+' 条可能受账号筛选影响')
     if(!lines.length&&result.summary)lines.push(result.summary)
   }
+  if(s.mode==='direct'&&s.identity?.canResume===false&&ready&&!shared.pending)
+    lines.unshift('当前版本无法确认工作区，可启动后手动打开对话。')
   label('history-info',lines.join(' · '))
   hide('history-info',!lines.length)
   $('history-info').dataset.alert=String(!!result?.warnings)
   if($('recent-dialog').open){
-    if(!ready)$('recent-dialog').close()
-    else for(const btn of $('recent-list').querySelectorAll('button'))btn.disabled=!!s.busy
+    // A background poll may briefly suspend access. Keep the search and
+    // page intact until the host returns the same scope or invalidates it.
+    const polling=s.mode==='relay'&&s.usage?.scope&&usageState(s)==='loading'&&s.connected&&!s.shared?.pending
+    if(!polling&&!canReadHistory(s))$('recent-dialog').close()
+    else for(const btn of $('recent-list').querySelectorAll('button'))btn.disabled=!!s.busy||!!polling
   }
-  const running=$('history-running')
-  if(s.historyProgress){
-    label('history-working',s.historyProgress)
-    if(!running.open)running.showModal()
-  }else if(running.open)running.close()
 }
 function drawTools(s){
   const scope=historyScope(s)
@@ -453,10 +1128,10 @@ function drawTools(s){
   label('market-summary',detail)
   $('market-summary').title=detail
   $('toolbox').setAttribute('aria-busy',String(!!s.toolProgress))
-  for(const button of $('results').querySelectorAll('button'))button.disabled=!!s.busy
+  marketControls()
 }
 function draw(){
-  const s=state,a=s.account,relay=s.mode==='relay',isPair=!!s.code
+  const s=state,relay=s.mode==='relay'
   document.documentElement.className=$('app').dataset.theme=s.dark?'dark':'light'
   document.documentElement.style.colorScheme=s.dark?'dark':'light'
   $('theme').setAttribute('aria-label',s.dark?'切换到浅色模式':'切换到深色模式')
@@ -464,44 +1139,38 @@ function draw(){
     pressed($(id),id===s.mode)
     $(id).dataset.active=String(id===s.mode)
   }
-  label('version',s.version?'Windows · '+(s.channel==='local'?'本机':s.channel==='portable'?'便携版':'MSIX')+' '+s.version:'Windows · 尚未安装')
+  label('version',s.version?'Windows · '+programSource(s.channel)+' '+s.version:'Windows · 尚未安装')
   $('install').title='安装与更新 · '+$('version').textContent
+  const current=activeProgram(s)
+  hide('program',!s.version||!s.programName)
+  label('program-name',s.programName||'')
+  label('program-version',s.version?'v'+s.version:'')
+  $('program').title=[s.programName,s.version,current?.hasPath?'查看程序位置和数据目录':'选择启动程序'].filter(Boolean).join(' · ')
+  $('program').disabled=!!s.busy
+  label('route','当前通道 · '+currentRoute(s))
+  $('route').dataset.tone=s.shared?.pending?'warn':s.shared?.mode==='external'?'neutral':'ok'
   drawPackages()
-  label('update-label',(s.portable?'便携版':'安装版')+' · '+s.updateLabel)
-  hide('banner',!s.latest)
-  hide('update',!!s.latest)
-  $('banner').querySelector('span').textContent='更新至 '+s.latest
+  drawHistoryProgress(s)
+  drawSwitchResult(s)
+  drawUpdate(s)
+  drawWallet(s)
+  if(!relay||!s.code)label('code','')
   if($('main').hidden)return
   showIndicator(pages.find(name=>!$(name).hidden))
-  for(const id of ['update','check'])$(id).disabled=s.checking
-  for(const id of ['direct','relay','primary','install','manage','add','refresh','logout','scan','upgrade','forget','official-login'])$(id).disabled=s.busy
-  $('scan').disabled=s.busy||!s.version
+  for(const id of ['direct','relay','primary','install','manage','add','official-login','limits','devices'])$(id).disabled=s.busy
   drawTools(s)
-  hide('accounts',relay);hide('wallet',!relay||!a);hide('pricing',!relay||!a);hide('guide',!relay||!!a)
-  hide('cancel-pair',!isPair);hide('code',!isPair);hide('forget',!s.connected)
-  label('code',s.code)
-  label('guide-title',isPair?'核对本机配对码':s.connected?'正在连接 AI Whale':'登录 AI Whale')
-  label('guide-info',isPair?'请核对同一次登录的配对码并确认。5 分钟内有效。':s.connected?'本机已授权，暂时无法加载账户。请重新检查连接。':'直接在此窗口输入中转站邮箱和密码，登录后核对配对码。')
-  hide('browser',s.connected)
-  hide('internal',!isPair)
-  label('browser',isPair?'重新打开授权页 ↗':'使用系统浏览器 ↗')
-  $('browser').disabled=s.busy&&!isPair
+  hide('accounts',relay);hide('guide',!relay)
   drawProfiles()
   let action=s.authTitle?'等待浏览器授权…':s.verified?'启动 Codex':'登录并启动 Codex'
-  let hint=s.verified?'启动后，直接打开 Codex 也使用官方通道':'在浏览器完成 ChatGPT 授权'
-  if(relay){
-    action=a?'启动 Codex':s.connected?'刷新账户':isPair?'等待登录确认…':'在此窗口登录'
-    hint='每台电脑独立授权，可在网站随时撤销'
-    if(a){
-      label('user',a.name||'AI Whale');label('email',a.email)
-      $('user').title=a.name||'AI Whale';$('email').title=a.email
-      label('money',money(a.balance));label('spent',money(a.today))
-      drawGroups(a)
-      const group=allowed(a).find(g=>g.id===a.group_id)
-      if(!group)action=allowed(a).length?'请先选择本机分组':'暂无可用 GPT 分组'
-      hint=!group?'选择只在这台电脑生效，其他设备保持原分组':!a.enabled?'当前授权或分组不可用，请核对分组和限额':'启动后，直接打开 Codex 也通过 AI Whale 续聊和计费'
-      $('primary').disabled=s.busy||!a.enabled||!group
-    }
+  let hint=s.verified?'启动后，同目录的原版 Codex 也使用官方通道':'浏览器授权后，同目录的原版 Codex 也使用官方通道'
+  if(relay)[action,hint]=drawRelay(s)
+  if(s.shared?.mode==='external'&&(!relay||canApply(s))){
+    hint=relay?'启动时覆盖旧通道，同目录的原版 Codex 也通过 AI Whale 计费':'启动时备份旧配置，同目录的原版 Codex 也会切换至官方通道'
+  }
+  if(!relay&&missingChoice(s)){
+    action='启动 Codex'
+    hint='上次选择的账号不可用，请重新选择本机登录或其他账号'
+    $('primary').disabled=true
   }
   if(s.shared?.pending){
     action='前往还原设置'
@@ -509,46 +1178,77 @@ function draw(){
     $('primary').disabled=!!s.busy
   }
   label('launch-label',action);label('message',hint)
-  $('primary').title=hint
+  $('message').title=$('primary').title=hint
 }
 bind('primary',()=>{
   if(state.shared?.pending){page('history');return}
   const relay=state.mode==='relay'
-  if(relay && !state.account){post(state.connected?'refresh':'login');return}
-  if(!state.version){installer();return}
-  applyChosenChannel(()=>post('launch'))
+  if(relay && (needsLogin(state)||!state.account)){post(needsLogin(state)?'login':'refresh');return}
+  if(relay&&!canApply(state))return
+  if(!state.version||state.programChoiceRequired){installer();return}
+  post('launch')
 })
 bridge.addEventListener('message',e=>{
   const {type,data}=e.data
   if(type==='state'){
-    if(state && (state.mode!==data.mode || state.selected!==data.selected || state.channel!==data.channel || state.version!==data.version)){
+    const changed=state?.mode==='relay'&&(state.usage?.scope!==data.usage?.scope||
+      state.connected!==data.connected||state.account?.group_id!==data.account?.group_id)
+    if(state && (state.mode!==data.mode || state.selected!==data.selected || state.channel!==data.channel || state.version!==data.version || changed)){
       drawMarkets(null);editing='';manage=false
       hide('language-guide',true)
       $('language-help').setAttribute('aria-expanded','false')
-      if($('dialog').open)$('dialog').close()
+      dismissConfirmation()
       if($('recent-dialog').open)$('recent-dialog').close()
     }
+    // Failed scans and repairs end without a new markets message.
+    if(marketPending&&!data.busy){
+      marketPending=false
+      drawMarkets(null)
+      label('scan','重新检测')
+    }
+    if(markets&&activeProgram(state)?.key!==activeProgram(data)?.key)drawMarkets(null)
+    if($('dialog').open&&$('dialog').dataset.requiresUsage==='true'&&!freshUsage(data))dismissConfirmation()
     if(state && ((!state.version&&data.version) || (state.channel!==data.channel&&data.version))){
       showInstaller=false;page('launch')
     }
-    if(state?.version&&!data.version){showInstaller=false;channel='msix';page('launch')}
+    if(state?.version&&!data.version){showInstaller=false;showDownloads=false;channel='msix';page('launch')}
+    if(data.programChoiceRequired&&!state?.programChoiceRequired)showDownloads=false
     state=data;draw()
+  }
+  if(type==='switch-progress' && state?.busy && switchActive(state)){
+    state.switching=data.switching
+    state.historyProgress=data.historyProgress
+    drawHistoryProgress(state)
   }
   if(type==='progress' && state){
     state.packageProgress=data
     showProgress(data)
   }
+  if(type==='launcher-update'&&state?.busy&&updateDialog.open){
+    state.launcherUpdate=data
+    drawLauncherUpdate(data)
+  }
   if(type==='tip')tip(data)
+  if(type==='diagnostic')diagReceive(data)
+  if(type==='preview')previewReceive(data)
+  if(type==='preview-only'){
+    hide('installer',true)
+    $('preview-open').click()
+  }
+  if(type==='diagnostic-only'){
+    hide('installer',true)
+    $('diagnose').click()
+  }
 
   if(type==='installed'){
-    showInstaller=false;channel=data==='portable'?'portable':'msix'
+    showInstaller=false;showDownloads=false;channel=data==='portable'?'portable':'msix'
     for(const id of ['locate-dialog','registration-dialog'])if($(id).open)$(id).close()
     page('launch')
     if(state?.version)draw()
   }
   if(type==='install-error')openRegistration(data)
   if(type==='locate-error')openLocate(data)
-  if(type==='history-list' && state?.version && canReadHistory(state)){
+  if(type==='history-list' && state?.version && !switchActive(state) && canReadHistory(state)){
     recent=data;recentPage=0
     if($('history-running').open)$('history-running').close()
     label('recent-scope','选择后用「'+historyScope(state)+'」打开。继续发消息时会使用该服务商。'+(data.length>=2000?'仅列出最近 2,000 条。':''))
@@ -556,7 +1256,7 @@ bridge.addEventListener('message',e=>{
     drawRecent()
     $('recent-search').focus()
   }
-  if(type==='markets')drawMarkets(data)
+  if(type==='markets'){marketPending=false;drawMarkets(data)}
 })
 window.addEventListener('resize',()=>{
   if(!state||!state.version||$('main').hidden)return

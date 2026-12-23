@@ -59,6 +59,12 @@ namespace AIWhale {
                 try{HistorySync.ImportLegacy(prefs,desktop.CLI,Console.WriteLine,new CancellationToken(true),()=>guarded++);}
                 catch(OperationCanceledException){cancelled=true;}
                 Test(cancelled && guarded==0 && !File.Exists(HistoryPath(home,OtherId)),"cancelled migration has no writes");
+                int checks=0;
+                Test(Denied(()=>HistorySync.ImportLegacy(prefs,desktop.CLI,Console.WriteLine,stop,()=>{
+                    if(++checks==2)throw new Notice("simulated returning desktop");
+                })) && checks==2 && !File.Exists(HistoryPath(home,OtherId)) &&
+                    !File.Exists(HistoryPath(home,onlyProfile)) && IO.HashFile(nativeFile)==untouched,
+                    "legacy import propagates a rejected write guard instead of skipping to the next record");
                 var report=import();
                 Console.WriteLine(IO.Serialize(report));
                 Test(guarded>1 && report.legacyImport && report.added==2 && report.updated==0 &&

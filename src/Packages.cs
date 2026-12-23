@@ -89,7 +89,53 @@ namespace AIWhale {
             } catch(Exception){}
             return new StoreApp();
         }
+        internal static IEnumerable<string> ManagedVersions(){
+            if(!Directory.Exists(Root))yield break;
+            RejectLink(Root);
+            foreach(var path in Directory.EnumerateDirectories(Root)){
+                var name=Path.GetFileName(path);
+                if(Regex.IsMatch(name,@"\A\d{1,5}(\.\d{1,5}){3}-[a-f0-9]{10}\z"))
+                    yield return path;
+            }
+        }
+        internal static void ValidateLayout(StoreApp app){
+            if(app==null || app.Stamp()=="" || !IsLocalAbsolute(app.PathName) || !IsName(app.PathName) ||
+                !IsLocalAbsolute(app.CLI))throw new Notice("桌面程序、命令行组件或资源文件不完整。");
+            var bin=Path.GetDirectoryName(app.PathName);
+            var resources=Path.Combine(bin,"resources");
+            var asar=Path.Combine(resources,"app.asar");
+            if(!app.SeparateCli && !String.Equals(Path.Combine(resources,"codex.exe"),app.CLI,StringComparison.OrdinalIgnoreCase))
+                throw new Notice("命令行组件与桌面程序不在同一安装目录。");
+            foreach(var file in new[]{bin,app.PathName,resources,asar,app.CLI})RejectLink(file);
+            var version=AppVersion(asar);
+            if(version==null)throw new Notice("Codex 资源包或版本信息不完整，请重新安装。");
+            if(!app.Portable || !app.External)Numeric(app.Version);
+            var parent=Path.GetDirectoryName(bin);
+            string root=String.Equals(Path.GetFileName(bin),"app",StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(Path.Combine(parent,"AppxManifest.xml"))?parent:bin;
+            var manifest=Path.Combine(root,"AppxManifest.xml");
+            if(File.Exists(manifest)){
+                RejectLink(root);
+                if(!String.Equals(DeclaredEntry(root),app.PathName,StringComparison.OrdinalIgnoreCase))
+                    throw new Notice("桌面程序与安装包的启动入口不一致。");
+                var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=524288};
+                using(var file=File.OpenRead(manifest))
+                using(var reader=XmlReader.Create(file,settings)){
+                    XNamespace ns="http://schemas.microsoft.com/appx/manifest/foundation/windows10";
+                    var doc=XDocument.Load(reader);
+                    var identity=doc.Root.Name==ns+"Package"?doc.Root.Element(ns+"Identity"):null;
+                    if(identity==null || (string)identity.Attribute("Name")!=(app.PackageName??"OpenAI.Codex") ||
+                        !String.Equals((string)identity.Attribute("Publisher"),Publisher,StringComparison.OrdinalIgnoreCase) ||
+                        (string)identity.Attribute("ProcessorArchitecture")!="x64" ||
+                        Numeric((string)identity.Attribute("Version")).ToString()!=app.Version)
+                        throw new Notice("安装包的名称、发布者、架构或版本不匹配。");
+                }
+            }else if(!app.Portable)throw new Notice("Windows 登记的安装缺少有效的应用清单。");
+            else if(app.External && version!=app.Version)throw new Notice("桌面端资源版本已变化，请重新检测。");
+        }
         internal static void RequireTrusted(StoreApp app){
+            ValidateLayout(app);
+            if(!app.Portable && !app.RegisteredHere())throw new Notice("Windows 未确认此版本的包身份和安装位置，请重新检测。");
             if(app.SeparateCli && (!String.Equals(app.CLI,DesktopCli(),StringComparison.OrdinalIgnoreCase) ||
                 !WindowsOperation(app.CLI,"$sig=Get-AuthenticodeSignature -LiteralPath $env:WHALE_PACKAGE_PATH;"+
                     "if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=\"OpenAI OpCo, LLC\", O=\"OpenAI OpCo, LLC\",'){exit 2}",60000)))

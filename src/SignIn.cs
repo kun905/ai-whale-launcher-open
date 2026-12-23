@@ -136,6 +136,8 @@ namespace AIWhale {
         }
         async Task Login(bool browser){
             if(pairing!=null || hasSession)return;
+            var previous=usage.Unreadable?usage.Stamp:null;
+            if(previous==null)usage.Reset();
             using(var cancel=new CancellationTokenSource()){
                 pairing=cancel;
                 try{
@@ -159,7 +161,9 @@ namespace AIWhale {
                             try{await Task.Run(()=>Net.Call<object>("logout",null,result.session));}catch(Exception){}
                             return;
                         }
+                        if(hasSession || previous!=SessionStamp())throw ChangedSession();
                         IO.SaveSession(result.session);
+                        usage.Reset(SessionStamp());
                         CloseSignIn();code="";pairLink="";
                         await Fetch();
                         Tip("已登录，请选择这台电脑使用的 GPT 分组。");

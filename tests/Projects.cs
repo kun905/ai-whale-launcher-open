@@ -113,6 +113,22 @@ namespace AIWhale {
             Test(sync.indexed==0 && sync.added==0 && sync.updated==0 && sync.projectsAdded==4 && sync.projects==4 &&
                 sync.missingProjects==1 && sync.projectIssues==0,"cached history is backfilled including multi-root and empty projects");
             Test(sync.grouped==4,"backfill three conversations plus archived chat");
+            WatchPreview(target,()=>{
+                var token=CancellationToken.None;
+                var preview=new ProjectPreview(target,token,x=>{});
+                var list=PreviewMessage(preview.Page("",0));
+                var wal=new FileInfo(Path.Combine(target,"state_5.sqlite-wal"));
+                bool logPending=wal.Exists && wal.Length>0;
+                Test((int)list["unknown"]==0 && (int)list["total"]==5 &&
+                    list["items"].Any(x=>(string)x["label"]=="空项目" && (int)x["count"]==0),
+                    "M5 CLI fixture retains five roots including two roots of one project and the empty project");
+                Test(logPending==list["warning"].ToString().Contains("本机项目索引"),
+                    "M5 CLI preview marks native project WAL explicitly when present, pending="+logPending);
+                var entry=list["items"].Single(x=>(string)x["label"]=="第二个项目");
+                var detail=PreviewMessage(preview.Select((string)entry["key"],token));
+                Test(detail["items"].Any(x=>(string)x["code"]==SampleId.Substring(28)),
+                    "M5 CLI preview finds nested chat even when project index is busy");
+            });
             string primary,child,blank;
             using(var rpc=new CodexAppServer(desktop.CLI,target,CancellationToken.None,true)){
                 var projects=rpc.ListProjects();

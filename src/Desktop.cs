@@ -73,27 +73,33 @@ namespace AIWhale {
                     throw new Notice("Codex 命令行程序无法运行，请重新安装或切换版本。");
             }
         }
-        static StoreApp Registered(string family) {
+        // Enumerate all main packages in each family. The newest registration
+        // can be incomplete during an update, so keep older candidates too.
+        static List<Packages.Registration> RegisteredVersions(string family) {
             uint count=0,size=0;
             int status=GetPackagesByPackageFamily(family,ref count,null,ref size,IntPtr.Zero);
-            var app=new StoreApp();
-            if(status!=122 || count==0 || size>65536 || count>64)return app;
+            var versions=new List<Packages.Registration>();
+            if(status==0 && count==0)return versions;
+            if(status!=122 || count==0 || size>65536 || count>64)throw new InvalidDataException();
             IntPtr buffer=Marshal.AllocHGlobal((int)size*2);
             try {
                 var names=new IntPtr[count];
-                if(GetPackagesByPackageFamily(family,ref count,names,ref size,buffer)!=0)return app;
+                if(GetPackagesByPackageFamily(family,ref count,names,ref size,buffer)!=0)throw new InvalidDataException();
                 foreach(var ptr in names) {
+                    if(ptr==IntPtr.Zero)continue;
                     var full=Marshal.PtrToStringUni(ptr);
                     var identity=family.Split('_')[0];
                     var match=Regex.Match(full??"",@"\A"+Regex.Escape(identity)+@"_([0-9.]+)_(x64|arm64|x86)__2p2nqsd0c76g0\z",RegexOptions.IgnoreCase);
                     if(!match.Success)continue;
                     uint n=32768;
                     var path=new StringBuilder((int)n);
-                    if(GetPackagePathByFullName(full,ref n,path)!=0)continue;
-                    var found=Packages.InstalledAt(path.ToString(),match.Groups[1].Value,identity);
-                    if(found!=null && (app.Version==null || Packages.Numeric(found.Version)>Packages.Numeric(app.Version)))app=found;
+                    var registration=new Packages.Registration{name=identity,version=match.Groups[1].Value};
+                    if(GetPackagePathByFullName(full,ref n,path)!=0)registration.issue="Windows 无法读取此版本的安装位置。";
+                    else registration.directory=path.ToString();
+                    if(match.Groups[2].Value!="x64")registration.issue="此安装不适用于 Windows x64。";
+                    versions.Add(registration);
                 }
-                return app;
+                return versions;
             } finally { Marshal.FreeHGlobal(buffer); }
         }
         internal static bool Running() {
@@ -117,7 +123,7 @@ namespace AIWhale {
         }
         internal static void OpenURL(string url) {
             // Only callers with fixed destinations and validated pairing tickets.
-            if(!new[]{StoreURL,StoreWeb,Build.Source,Net.Site+"/purchase",Net.Site+"/launcher",Updates.Releases}.Contains(url)
+            if(!new[]{StoreURL,StoreWeb,Build.Source,Net.Site+"/purchase",Net.Site+"/launcher",Net.Site+"/keys",Updates.Releases}.Contains(url)
                 && !Regex.IsMatch(url,@"\Ahttps://sub\.aigcwhale\.top/launcher\?ticket=[0-9a-f]{64}\.[0-9]{10}\.[a-zA-Z0-9_-]{43}\z"))
                 throw new Notice("已阻止未知链接。");
             Process.Start(new ProcessStartInfo(url){ UseShellExecute=true });
@@ -163,10 +169,34 @@ namespace AIWhale {
             if(!shared)info.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]=data;
             return info;
         }
+        internal static bool MatchesLaunch(string expected,string actual,DateTime requested,DateTime created){
+            return !String.IsNullOrEmpty(expected) && String.Equals(expected,actual,StringComparison.OrdinalIgnoreCase) &&
+                created>=requested;
+        }
+        bool ConfirmProcess(Process process,DateTime requested){
+            try{
+                return !process.HasExited &&
+                    MatchesLaunch(PathName,process.MainModule.FileName,requested,process.StartTime.ToUniversalTime()) &&
+                    !process.HasExited;
+            }catch{return false;}
+        }
+        bool ConfirmWindow(DateTime requested){
+            var processes=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(PathName));
+            try{
+                foreach(var process in processes){
+                    try{
+                        if(process.SessionId==CurrentSession() && process.MainWindowHandle!=IntPtr.Zero &&
+                           ConfirmProcess(process,requested))return true;
+                    }catch{}
+                }
+            }finally{foreach(var process in processes)process.Dispose();}
+            return false;
+        }
         internal void Start(string home,string threadId=null){
             if(PathName==null || !File.Exists(PathName)) throw new Notice("请先安装 Codex 桌面端。");
             var info=LaunchInfo(home,threadId);
             Process started;
+            var requested=DateTime.UtcNow;
             try{started=Process.Start(info);}
             catch(System.ComponentModel.Win32Exception ex){
                 if(Portable || ex.NativeErrorCode!=5)throw;
@@ -176,15 +206,15 @@ namespace AIWhale {
                 started=Process.Start(info);
             }
             using(var process=started) {
-                if(process!=null && !process.WaitForExit(1600))return;
-                // An Electron launcher may hand off to a new GUI process.
-                if(process!=null && process.ExitCode==0){
-                    for(int i=0;i<12;i++){
-                        if(RunningDesktops().Any(path=>String.Equals(path,PathName,StringComparison.OrdinalIgnoreCase)))return;
-                        System.Threading.Thread.Sleep(250);
-                    }
+                if(process!=null && !process.WaitForExit(1600) && ConfirmProcess(process,requested))return;
+                // An MSIX alias or Electron launcher can pass control to a
+                // second process. A window already present before launch is
+                // never evidence that the requested executable opened.
+                for(int i=0;i<12;i++){
+                    if(ConfirmWindow(requested))return;
+                    System.Threading.Thread.Sleep(250);
                 }
-                throw new Notice("Codex 未能启动，请完全退出已有桌面端后重试，或检查安装。");
+                throw new Notice("无法确认所选版本的 Codex 已启动，请核对窗口与安装位置。");
             }
         }
     }
@@ -192,8 +222,8 @@ namespace AIWhale {
     internal sealed class MarketEntry {
         public string name {get;set;}
         public string root {get;set;}
+        internal string sourceType,source;
     }
-    internal sealed class MarketList { public MarketEntry[] marketplaces {get;set;} }
     internal sealed class Market {
         public string name {get;set;}
         public string status {get;set;}
@@ -202,64 +232,87 @@ namespace AIWhale {
         public bool ok {get;set;}
     }
     internal static class Markets {
+        const string ListArguments="plugin marketplace list --json";
         static string Run(string cli,string home,string arguments) {
             if(!File.Exists(cli))throw new Notice("桌面端未附带可用的 Codex CLI，请更新后重试。");
             var info=StoreApp.Isolated(cli,arguments,home);
             info.CreateNoWindow=info.RedirectStandardOutput=info.RedirectStandardError=true;
-            info.StandardOutputEncoding=info.StandardErrorEncoding=Encoding.UTF8;
             info.EnvironmentVariables["GIT_TERMINAL_PROMPT"]="0";
-            using(var process=Process.Start(info)){
-                var output=process.StandardOutput.ReadToEndAsync();
-                var errors=process.StandardError.ReadToEndAsync();
-                if(!process.WaitForExit(45000)){
-                    try { process.Kill(); } catch { }
-                    throw new Notice("插件市场连接超时，请检查网络。");
+            try{
+                using(var process=Process.Start(info)){
+                    var output=Task.Run(()=>MarketPages.Read(process.StandardOutput.BaseStream,false));
+                    var errors=Task.Run(()=>MarketPages.Read(process.StandardError.BaseStream,true));
+                    var timer=Stopwatch.StartNew();
+                    while(!process.WaitForExit(100)){
+                        if(!output.IsFaulted && !errors.IsFaulted && timer.ElapsedMilliseconds<45000)continue;
+                        try{process.Kill();}catch{}
+                        throw new Notice("插件市场响应超时或输出异常，请检查版本和网络。");
+                    }
+                    if(!Task.WaitAll(new Task[]{output,errors},3000))throw new InvalidDataException();
+                    if(process.ExitCode==0)return output.Result;
+                    if(arguments==ListArguments && MarketPages.MissingManifest(process.ExitCode,output.Result,errors.Result))
+                        return null;
                 }
-                if(process.ExitCode!=0 || !Task.WaitAll(new Task[]{output,errors},3000))
-                    throw new Notice("Codex 无法完成本次操作，请检查版本、来源和网络。原有配置未被启动器删除。");
-                return output.Result;
-            }
+            }catch(Notice){throw;}
+            catch(Exception){}
+            throw new Notice("Codex 无法完成本次操作，请检查版本、来源和网络。");
         }
         static MarketEntry[] List(string cli,string home){
-            var result=IO.Parse<MarketList>(Run(cli,home,"plugin marketplace list --json"));
-            if(result==null || result.marketplaces==null)throw new Notice("此版本未返回有效的插件目录。");
-            return result.marketplaces;
+            var result=Run(cli,home,ListArguments);
+            return result==null?null:MarketPages.Parse(result);
         }
         internal static bool Registered(string cli,string home){
-            return List(cli,home).Any(item=>CuratedMarket.OwnEntry(home,item));
+            var entries=List(cli,home);
+            return entries!=null && entries.Any(item=>CuratedMarket.OwnEntry(home,item)) &&
+                entries.All(item=>!CuratedMarket.ReservedName(item.name) || CuratedMarket.OwnEntry(home,item));
+        }
+        static bool ConfiguredGit(TomlTable config,string name,MarketEntry entry){
+            if(CuratedMarket.ReservedName(name) || !Regex.IsMatch(name,@"\A[A-Za-z0-9_][A-Za-z0-9_-]{0,99}\z"))return false;
+            var item=Provider.Table(config,name);
+            var source=Provider.Value(item,"source");
+            if(Provider.Value(item,"source_type")!="git" || String.IsNullOrWhiteSpace(source) ||
+                source.StartsWith("-",StringComparison.Ordinal) || source.Any(Char.IsControl))return false;
+            return entry==null || entry.sourceType=="git" && entry.source==source;
         }
         internal static List<Market> Scan(string cli,string home) {
-            MarketEntry[] entries;
-            bool readFailed=false;
-            try{entries=List(cli,home);}
-            catch(Notice){entries=new MarketEntry[0];readFailed=true;}
+            return Describe(home,List(cli,home));
+        }
+        internal static List<Market> Describe(string home,MarketEntry[] entries){
             var top=Provider.Parse(IO.Utf8.GetString(new Provider(home).Read()));
             var configured=Provider.Table(top,"marketplaces");
-            var list=new List<Market>{CuratedMarket.Inspect(home,entries)};
-            if(readFailed)list.Add(new Market{name="Codex CLI",status="无法读取来源"});
-            foreach(var entry in entries){
-                if(entry==null || String.IsNullOrEmpty(entry.name))continue;
+            var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if(configured!=null && (configured.Count>MarketPages.Limit || configured.Keys.Any(n=>!names.Add(n))))
+                throw new Notice("插件市场配置过多或存在同名来源，请检查 Codex 配置。");
+            var active=entries??new MarketEntry[0];
+            var list=new List<Market>{CuratedMarket.Inspect(home,active)};
+            if(entries==null)list.Add(new Market{name="Codex CLI",status="清单异常，仅读取本机配置"});
+            var loaded=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var entry in active){
+                loaded.Add(entry.name);
                 if(CuratedMarket.OwnEntry(home,entry))continue;
-                var item=Provider.Table(configured,entry.name);
-                bool git=Provider.Value(item,"source_type")=="git";
-                bool found=false;
-                if(!String.IsNullOrEmpty(entry.root) && !entry.root.StartsWith(@"\\") && Path.IsPathRooted(entry.root)){
-                    found=File.Exists(Path.Combine(entry.root,".agents","plugins","marketplace.json")) ||
-                        File.Exists(Path.Combine(entry.root,".claude-plugin","marketplace.json"));
+                bool git=Provider.Value(Provider.Table(configured,entry.name),"source_type")=="git";
+                bool repair=ConfiguredGit(configured,entry.name,entry) && CuratedMarket.GitTarget(home,entry.name,entry.root);
+                if(CuratedMarket.ReservedName(entry.name) || git && !repair){
+                    list.Add(new Market{name=entry.name,status="请核对来源与目录"});
+                    continue;
                 }
-                list.Add(new Market{name=entry.name,ok=found,status=found?"找到清单":git?"清单缺失":"本地或内置来源",
-                    repair=git && Regex.IsMatch(entry.name,@"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\z")});
+                bool found=CuratedMarket.HasManifest(entry.root);
+                list.Add(new Market{name=entry.name,ok=found,status=found?"找到清单":git?"清单缺失":"本地或内置来源",repair=repair});
             }
             if(configured!=null)foreach(var name in configured.Keys){
-                if(list.Any(m=>m.name==name) || Provider.Value(Provider.Table(configured,name),"source_type")!="git" ||
-                    !Regex.IsMatch(name,@"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\z"))continue;
-                list.Add(new Market{name=name,status="来源未加载",repair=true});
+                if(loaded.Contains(name) || !ConfiguredGit(configured,name,null))continue;
+                bool repair=entries!=null && CuratedMarket.GitTarget(home,name,null);
+                list.Add(new Market{name=name,status=entries==null?"无法确认来源":repair?"来源未加载":"请核对目录",repair=repair});
             }
+            if(list.Count>MarketPages.Limit+2)throw new Notice("插件市场来源过多，已停止操作。");
             return list;
         }
-        internal static void Repair(string cli,string home,string name) {
-            if(!Scan(cli,home).Any(m=>m.name==name && m.repair && !m.curated))throw new Notice("仅支持刷新 Codex 已配置的 Git 市场。");
-            Run(cli,home,"plugin marketplace upgrade "+name+" --json");
+        internal static void Repair(string cli,string home,string name,Action beforeWrite=null) {
+            var match=Scan(cli,home).SingleOrDefault(m=>m.name==name && m.repair && !m.curated);
+            if(match==null)throw new Notice("仅支持刷新 Codex 已配置的 Git 市场。");
+            if(beforeWrite!=null)beforeWrite();
+            var result=Run(cli,home,"plugin marketplace upgrade "+name+" --json");
+            MarketPages.ConfirmUpgrade(result,home,name,match.ok);
         }
     }
 }

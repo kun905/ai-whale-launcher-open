@@ -544,9 +544,59 @@ impl SyncJournal {
         }
         outcomes.into_values().collect()
     }
+    // Check the final post-image of each touched row (a row may have changed
+    // in multiple commits), not merely the number of affected rows. Other
+    // records are outside this operation and must never be restored wholesale.
+    pub(crate) fn verify_applied(&self) -> anyhow::Result<()> {
+        for rollout in &self.rollouts {
+            anyhow::ensure!(rollout.applied == Some(true)
+                && crate::provider_sync::sha256_file(&rollout.path)? == rollout.after_sha256,
+                "rollout changed during sync");
+        }
+        for file in &self.files {
+            anyhow::ensure!(crate::provider_sync::sha256_file(&file.path)? == file.after_sha256,
+                "app state changed during sync");
+        }
+        let paths = self.entries.iter().map(|e| &e.database).collect::<BTreeSet<_>>();
+        for path in paths {
+            let mut db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            let tx = db.transaction()?;
+            let snapshot = Snapshot::capture(&tx)?;
+            let mut seen = BTreeSet::new();
+            for entry in self.entries.iter().rev().filter(|e| &e.database == path) {
+                anyhow::ensure!(entry.state == "committed", "missing commit");
+                for c in &entry.changes {
+                    let id = serde_json::to_string(&c.keys)?;
+                    let table = snapshot.0.get(&c.table)
+                        .ok_or_else(|| anyhow::anyhow!("missing table during verification"))?;
+                    let row = table.get(&id).map(|image| &image.values);
+                    if seen.insert((&c.table, id)) {
+                        anyhow::ensure!(row == c.after.as_ref(), "index changed during sync");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn rollback(&mut self) -> Vec<String> {
+        self.rollback_guarded(&|| Ok(()))
+    }
+    pub(crate) fn rollback_guarded(&mut self, guard: &dyn Fn() -> anyhow::Result<()>) -> Vec<String> {
         let mut errors = Vec::new();
+        // A failed final flush can leave "complete" in memory or even on disk.
+        // Re-establish a durable pending intent before compensating any row.
+        // Otherwise a second interruption can hide a half-restored operation.
+        if self.state == "complete" {
+            self.state = "prepared".into();
+            if let Err(error) = guard().and_then(|_| self.persist()) {
+                return vec![error.to_string()];
+            }
+        }
         for index in (0..self.entries.len()).rev() {
+            if let Err(error) = guard() {
+                errors.push(error.to_string());
+                return errors;
+            }
             let entry = &mut self.entries[index];
             let applied = (|| -> anyhow::Result<()> {
                 let mut db = Connection::open_with_flags(
@@ -592,6 +642,10 @@ impl SyncJournal {
             if file.restored {
                 continue;
             }
+            if let Err(error) = guard() {
+                errors.push(error.to_string());
+                return errors;
+            }
             let restored = (|| -> anyhow::Result<()> {
                 let current = match std::fs::read(&file.path) {
                     Ok(bytes) => bytes,
@@ -630,10 +684,22 @@ impl SyncJournal {
                 Err(error) => errors.push(format!("{}: {error:#}", file.path.display())),
             }
         }
+        if let Err(error) = guard() {
+            errors.push(error.to_string());
+            return errors;
+        }
+        let mut last_check = std::time::Instant::now();
         for rollout in self.rollouts.iter_mut().rev() {
             if rollout.restored || rollout.applied == Some(false) {
                 rollout.restored = true;
                 continue;
+            }
+            if last_check.elapsed() >= std::time::Duration::from_millis(500) {
+                if let Err(error) = guard() {
+                    errors.push(error.to_string());
+                    return errors;
+                }
+                last_check = std::time::Instant::now();
             }
             match crate::provider_sync::restore_recovery_rollout(rollout) {
                 Ok(()) => rollout.restored = true,

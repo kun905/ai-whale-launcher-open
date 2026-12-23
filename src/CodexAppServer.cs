@@ -19,13 +19,30 @@ namespace AIWhale {
             public T result {get;set;}
         }
         sealed class Initialized { public string codexHome {get;set;} }
-        sealed class Identity {
+        internal sealed class Identity {
             public string type {get;set;}
             public string email {get;set;}
             public string planType {get;set;}
             public string workspaceName {get;set;}
         }
-        sealed class AccountRead { public Identity account {get;set;} }
+        internal sealed class WorkspaceRouting {
+            public string chatgptAccountId {get;set;}
+        }
+        // These response objects exist only during a local RPC. Never attach
+        // them to UI state or preferences.
+        internal sealed class AccountRead {
+            Identity identity;
+            internal bool hasAccount;
+            public Identity account {
+                get{return identity;}
+                set{identity=value;hasAccount=true;}
+            }
+            public string userId {get;set;}
+            public WorkspaceRouting workspaceRouting {get;set;}
+            internal string Route {
+                get{return workspaceRouting==null?null:workspaceRouting.chatgptAccountId;}
+            }
+        }
         internal sealed class Conversation {
             public string id {get;set;}
             public string name {get;set;}
@@ -74,6 +91,7 @@ namespace AIWhale {
             process=Process.Start(info);
             if(process==null)throw Unavailable();
             try {
+                SwitchProcesses.Track(process,cli);
                 process.BeginErrorReadLine();
                 var init=Call<Initialized>("initialize",new {clientInfo=new {name="ai_whale_launcher",title="AI Whale",version=Build.Version},
                     capabilities=new {experimentalApi=projects}});
@@ -100,7 +118,7 @@ namespace AIWhale {
             var pipe=process.StandardInput.BaseStream;
             pipe.Write(bytes,0,bytes.Length);pipe.Flush();
         }
-        T Call<T>(string method,object args,int timeout=9500,bool metadataOnly=false) where T:class{
+        T Call<T>(string method,object args,int timeout=9500,bool metadataOnly=false,bool optionalMethod=false) where T:class{
             cancellation.ThrowIfCancellationRequested();
             var id=++sequence;
             Write(new {id,method,@params=args});
@@ -114,13 +132,23 @@ namespace AIWhale {
                 var msg=metadataOnly?Newtonsoft.Json.JsonConvert.DeserializeObject<Box<T>>(line.Result):
                     IO.Parse<Box<T>>(line.Result);
                 if(msg==null || msg.id!=id)continue;
+                // Only JSON-RPC Method not found indicates an older client.
+                // Timeout, a malformed response or access denied is unresolved.
+                if(optionalMethod && msg.error!=null && msg.error.code==-32601)return null;
                 if(msg.error!=null || msg.result==null)throw Unavailable();
                 return msg.result;
             }
             throw Unavailable();
         }
+        internal AccountRead ReadIdentity(){
+            var data=Call<AccountRead>("account/read",new {refreshToken=false});
+            // Only an explicit null confirms logout. Missing or truncated
+            // account data must not trigger a new login.
+            if(!data.hasAccount || data.account!=null && String.IsNullOrWhiteSpace(data.account.type))throw Unavailable();
+            return data;
+        }
         internal OfficialSummary ReadAccount(){
-            var data=Call<AccountRead>("account/read",new {refreshToken=false}).account;
+            var data=ReadIdentity().account;
             if(data==null || data.type!="chatgpt")return null;
             return OfficialSummary.From(data.email,data.planType,data.workspaceName);
         }
@@ -195,6 +223,7 @@ namespace AIWhale {
             try{
                 if(!process.WaitForExit(1300)){process.Kill();process.WaitForExit(1000);}
             }catch{}
+            SwitchProcesses.Forget(process);
             process.Dispose();
         }
     }

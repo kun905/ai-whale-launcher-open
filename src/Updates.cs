@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Threading;
+using System.Diagnostics;
 using System.Net;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
@@ -30,22 +32,59 @@ namespace AIWhale {
         internal static string FileName(string tag,bool portable) {
             return "AI-Whale-Launcher-"+tag.Substring(1)+"-windows-x64-"+(portable?"portable.zip":"setup.exe");
         }
-        static bool Allowed(Uri uri){
+        internal static bool Allowed(Uri uri){
             return uri.Scheme=="https" && uri.IsDefaultPort && String.IsNullOrEmpty(uri.UserInfo) &&
                 (uri.Host=="github.com" || uri.Host=="api.github.com" || uri.Host=="release-assets.githubusercontent.com" || uri.Host=="objects.githubusercontent.com");
         }
-        static byte[] Get(string url,int limit, int timeout=15000) {
+        internal const int Limit=64*1024*1024;
+        internal sealed class ProgressInfo {
+            public string phase {get;set;}
+            public long received {get;set;}
+            public long total {get;set;}
+            public bool cancellable {get;set;}
+            internal ProgressInfo(string phase,long received=0,long total=0){
+                this.phase=phase;this.received=received;this.total=total;
+                cancellable=phase=="prepare" || phase=="download";
+            }
+        }
+        internal static byte[] ReadBody(Stream stream,long length,int limit,CancellationToken token,Action<ProgressInfo> progress){
+            if(length>limit || length==0 || length< -1)throw new Notice("更新下载大小不符合要求。");
+            long total=Math.Max(0,length);
+            var timer=Stopwatch.StartNew();
+            using(var buffer=new MemoryStream()){
+                byte[] block=new byte[65536];
+                if(progress!=null)progress(new ProgressInfo("download",0,total));
+                while(true){
+                    token.ThrowIfCancellationRequested();
+                    int n=stream.Read(block,0,block.Length);
+                    if(n==0)break;
+                    if(buffer.Length+n>limit || (total>0 && buffer.Length+n>total))throw new Notice("更新包超过预期大小，已停止下载。");
+                    buffer.Write(block,0,n);
+                    if(progress!=null && timer.ElapsedMilliseconds>=75){
+                        progress(new ProgressInfo("download",buffer.Length,total));timer.Restart();
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                if(buffer.Length==0 || (total>0 && buffer.Length!=total))throw new Notice("下载中断，原版本未改动，请重试。");
+                if(progress!=null)progress(new ProgressInfo("download",buffer.Length,total));
+                return buffer.ToArray();
+            }
+        }
+        static byte[] Get(string url,int limit,int timeout=15000,CancellationToken token=default(CancellationToken),Action<ProgressInfo> progress=null) {
             var uri=new Uri(url);
             for(int i=0;i<=4 && Allowed(uri);i++){
+                token.ThrowIfCancellationRequested();
                 var req=Net.Request(uri.AbsoluteUri,timeout);
                 req.Accept="*/*";
+                req.AutomaticDecompression=DecompressionMethods.None;
+                using(token.Register(req.Abort))
                 using(var res=(HttpWebResponse)req.GetResponse()){
                     if((int)res.StatusCode/100==3){
                         uri=new Uri(uri,res.Headers["Location"]);
                         continue;
                     }
-                    if(res.StatusCode!=HttpStatusCode.OK || res.ContentLength>limit)break;
-                    return Net.Read(res.GetResponseStream(),limit);
+                    if(res.StatusCode!=HttpStatusCode.OK)break;
+                    using(var body=res.GetResponseStream())return ReadBody(body,res.ContentLength,limit,token,progress);
                 }
             }
             throw new Notice("更新下载地址或文件大小不符合要求。");
@@ -75,25 +114,36 @@ namespace AIWhale {
                 throw new Notice("签名清单版本不匹配。");
             return m;
         }
-        internal static string SaveVerified(string tag, bool portable, byte[] data,Manifest manifest){
+        internal static string SaveVerified(string tag,bool portable,byte[] data,Manifest manifest){
             if(manifest==null || tag!=manifest.tag || !IsNewer(new Release{tag_name=tag},Build.Version) ||
-                IO.Hash(data)!=(portable?manifest.portable:manifest.setup)) throw new Notice("文件校验失败，已停止更新。");
-            string dir=IO.Data(Path.Combine("Updates",Guid.NewGuid().ToString("N")));
+                data==null || data.Length==0 || data.Length>Limit || IO.Hash(data)!=(portable?manifest.portable:manifest.setup))
+                throw new Notice("文件校验失败，已停止更新。");
+            string dir=UpdateTarget.Folder(Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
             string target=Path.Combine(dir,FileName(tag,portable));
-            IO.Write(target,data);
+            UpdateTarget.WriteNew(target,data);
             if(IO.HashFile(target)!=(portable?manifest.portable:manifest.setup))throw new Notice("更新包完整性校验失败。");
             return dir;
         }
-        // Download on explicit request only. Leave installation to Windows and
-        // the user. Neither a server response nor a manifest can execute code.
-        internal static string Download(string tag,bool portable){
+        internal static string Download(string tag,bool portable,CancellationToken token,Action<ProgressInfo> progress){
             if(!IsNewer(new Release{tag_name=tag},Build.Version))throw new Notice("当前已是最新版本。");
-            try {
-                var url=Base+tag+"/";
-                var m=VerifyManifest(Get(url+"manifest.json",4096),Get(url+"manifest.sig",1024),tag);
-                return SaveVerified(tag,portable,Get(url+FileName(tag,portable),64*1024*1024,90000),m);
+            try{
+                string url=Base+tag+"/";
+                var raw=Get(url+"manifest.json",4096,15000,token);
+                var sig=Get(url+"manifest.sig",1024,15000,token);
+                var manifest=VerifyManifest(raw,sig,tag);
+                var bytes=Get(url+FileName(tag,portable),Limit,90000,token,progress);
+                token.ThrowIfCancellationRequested();
+                progress(new ProgressInfo("verify",bytes.Length,bytes.Length));
+                string dir=SaveVerified(tag,portable,bytes,manifest);
+                UpdateTarget.WriteNew(Path.Combine(dir,"manifest.json"),raw);
+                UpdateTarget.WriteNew(Path.Combine(dir,"manifest.sig"),sig);
+                return dir;
             }catch(Notice){throw;}
-            catch(Exception){throw new Notice("无法下载或校验更新包，当前版本未改动。可以打开 GitHub 下载页查看。");}
+            catch(Exception){
+                token.ThrowIfCancellationRequested();
+                throw new Notice("无法下载或校验更新包，当前版本未改动。请检查网络和可用空间后重试。");
+            }
         }
     }
 }
