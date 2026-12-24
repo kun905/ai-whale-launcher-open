@@ -1,10 +1,14 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.3.2 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.3.3 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
+
+## v0.3.3 首页更新提醒
+
+检测到更新时，「启动与账号」顶部会显示带流动波纹与微光粒子的绿色横幅和目标版本号。系统开启减少动态效果时，横幅保持静态。点击横幅任意位置即可开始下载，验证后自动安装并重启启动器。没有新版时横幅自动隐藏。
 
 ## v0.3.2 更新并重启
 
-**从 v0.2.0 升级到本版，需要手动安装或解压一次。** 从本版起，发现更高的正式版后，点击侧栏或「本机工具 → 启动器」里的「更新并重启」即可。进度条显示已下载大小，有总长度时同时显示百分比。可以取消下载。验证和安装开始后请等待自动重新打开。
+**从 v0.2.0 升级到本版，需要手动安装或解压一次。** 从 v0.3.2 起，发现更高的正式版后，点击侧栏或「本机工具 → 启动器」里的「更新并重启」即可。进度条显示已下载大小，有总长度时同时显示百分比。可以取消下载。验证和安装开始后请等待自动重新打开。
 
 | 当前使用的版本 | 更新行为 |
 | --- | --- |
@@ -157,7 +161,7 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.3.2-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。
+使用本次构建配套的 `AI-Whale-Launcher-0.3.3-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 

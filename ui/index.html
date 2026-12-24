@@ -95,6 +95,23 @@
       </aside>
       <div class="workspace screen" data-settings-mode="true" id="wl-screen">
         <section class="cx-page" id="wl-launch" aria-labelledby="wl-open-launch">
+          <div id="wl-home-notice" role="status" aria-live="polite" aria-atomic="true">
+            <button id="wl-home-update" type="button" aria-haspopup="dialog" hidden>
+              <span id="wl-tide" aria-hidden="true">
+                <svg viewBox="0 0 600 100" preserveAspectRatio="none" fill="none">
+                  <path fill="#48e7c4" fill-opacity=".2" d="M0 60 Q75 1 150 60 T300 60 T450 60 T600 60 V100 H0Z"/>
+                </svg>
+                <svg viewBox="0 0 600 100" preserveAspectRatio="none" fill="none">
+                  <path fill="#60dfff" fill-opacity=".16" d="M0 76 Q75 15 150 76 T300 76 T450 76 T600 76 V100 H0Z"/>
+                </svg>
+              </span>
+              <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21V4m-7 7 7-7 7 7M5 20v5q0 3 3 3h16q3 0 3-3v-5"/>
+              </svg>
+              <span class="wl-release-copy"><strong>发现新版本 <b id="wl-home-version"></b></strong><small id="wl-home-detail"></small></span>
+              <span class="wl-release-action">更新并重启 <span aria-hidden="true">→</span></span>
+            </button>
+          </div>
           <header class="cx-page-head">
             <div class="cx-page-title"><h1>启动与账号</h1></div>
             <div class="topbar-actions">

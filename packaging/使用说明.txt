@@ -1,9 +1,9 @@
-AI Whale 启动器 · v0.3.2 正式版 · Windows x64
+AI Whale 启动器 · v0.3.3 正式版 · Windows x64
 
 一键更新启动器
 
 1. 从没有一键更新功能的旧版本换到本版，先退出旧启动器。安装版运行安装程序，便携版完整解压到新文件夹。只需手动完成这一次。
-2. 日后发现新版时，点左下角或「本机工具 → 启动器」里的「更新并重启」。可以随时点「检查更新」查找正式版。
+2. 日后发现新版时，点击「启动与账号」顶部绿色横幅，或点左下角、「本机工具 → 启动器」里的「更新并重启」。可以随时点「检查更新」查找正式版。
 3. 下载时可以查看进度或点「取消下载」。总大小未知时只显示已下载大小。开始校验之后请等待，不要手动关闭更新窗口。
 4. 校验通过后，旧启动器退出，安装完成后新版本会自动打开。无需寻找安装包。不会主动关闭 Codex。
 5. 正式安装版覆盖原安装位置。便携版在当前目录更新，务必保留 portable.txt。测试安装版会单独安装并打开正式版，测试版保留。
@@ -127,7 +127,7 @@ AI Whale 账号
 
 源码与许可
 
-本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.3.2-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
+本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.3.3-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
 项目仓库 https://github.com/kun905/ai-whale-launcher-open
 
 AI Whale 是独立第三方工具，与 OpenAI 和 Microsoft 无隶属关系。

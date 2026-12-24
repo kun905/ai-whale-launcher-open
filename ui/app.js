@@ -701,9 +701,40 @@ function drawLauncherUpdate(step){
   if(!updateDialog.open)updateDialog.showModal()
   if(cancel.disabled&&document.activeElement!==$('update-phase'))$('update-phase').focus()
 }
+// Build the decoration only on the first offer. CSS handles motion without
+// a render loop or restarting the waves on each account refresh.
+function prepareTide(){
+  const tide=$('tide')
+  for(const [layer,svg] of [...tide.children].entries()){
+    for(let i=0;i<10;i++){
+      const path=document.createElementNS(svg.namespaceURI,'path')
+      const y=layer?76-i:60+i
+      path.setAttribute('d','M0 '+y+' Q75 '+(y-60+i*5)+' 150 '+y+' T300 '+y+' T450 '+y+' T600 '+y)
+      path.setAttribute('stroke',layer?'#a1f5ff':'#97ffe2')
+      path.setAttribute('stroke-opacity',i===0?'.65':'.32')
+      path.setAttribute('stroke-width',i===0?'1.6':'.85')
+      svg.append(path)
+    }
+  }
+  for(let i=0;i<34;i++){
+    const dot=child(tide,'i','')
+    dot.style.left=(i*37%99)+'%'
+    dot.style.top=(10+i*23%84)+'%'
+    dot.style.setProperty('--size',(i%7===0?3.5:1.4+i%3*.5)+'px')
+    dot.style.animationDelay=-(i*1.73%8)+'s'
+  }
+}
 function drawUpdate(s){
   const separate=separateRelease(s),available=!!s.latest
   const info=separate?'单独安装正式版，保留测试版':'自动安装并重启启动器'
+  if(available&&$('home-version').textContent!==s.latest){
+    if(!$('home-version').textContent)prepareTide()
+    label('home-version',s.latest)
+    if(!$('launch').hidden)$('screen').scrollTop=0
+  }
+  const detail=separate?'单独安装正式版，保留测试版':'自动安装并重新打开 AI Whale 启动器'
+  if($('home-detail').textContent!==detail)label('home-detail',detail)
+  hide('home-update',!available)
   hide('banner',!available)
   hide('update',available)
   hide('check',available)
@@ -711,7 +742,7 @@ function drawUpdate(s){
   label('upgrade-target',s.latest)
   hide('upgrade-beta',!separate)
   label('update-label',(s.portable?'便携版':'安装版')+' · '+(available?s.latest+' · '+info:s.updateLabel))
-  for(const id of ['upgrade','apply-update']){
+  for(const id of ['home-update','upgrade','apply-update']){
     $(id).title='更新至 '+s.latest+' · '+info
     $(id).disabled=!!s.busy||!!s.checking||!available
   }
@@ -736,6 +767,7 @@ function stopUpdate(){
   post('cancel')
 }
 bind('upgrade',startUpdate);bind('apply-update',startUpdate)
+bind('home-update',startUpdate)
 bind('stop-update',stopUpdate)
 updateDialog.addEventListener('cancel',e=>{e.preventDefault();stopUpdate()})
 bind('refresh',()=>post('refresh'));bind('devices',()=>post('devices'));bind('limits',()=>post('limits'))
@@ -759,6 +791,7 @@ bind('manage',()=>{manage=!manage;editing='';drawProfiles()})
 bind('account-prev',()=>{accountPage--;drawProfiles()})
 bind('account-next',()=>{accountPage++;drawProfiles()})
 function pageSize(){
+  if(state.latest)return Math.min(8,Math.max(1,Math.floor((innerHeight-(innerHeight<540?350:410))/65)))
   if(innerHeight<500)return 2
   return Math.min(8,Math.max(3,Math.floor((innerHeight-338)/65)))
 }

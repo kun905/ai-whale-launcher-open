@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-The corresponding source archive for this release is `AI-Whale-Launcher-0.3.2-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
+The corresponding source archive for this release is `AI-Whale-Launcher-0.3.3-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
 
 AI Whale contributors, 2026-12-23: added read-only per-conversation diagnostics, synthetic pagination checks and a dedicated Windows launch mode. The diagnostics use the existing adapted history reader and manager UI. No upstream revision change in this beta.
 
@@ -22,6 +22,8 @@ Version 0.3.0 beta 1 adds a local read-only project path preview, a standalone p
 Version 0.3.1 beta 1 adds local Markdown export and a previewable, allowlisted diagnostic report. AI Whale extended the existing conversation picker and diagnostic reader. We compared the upstream Markdown and diagnostic handling through CodexPlusPlus v2.9.18 (4b939a2). The Windows exporter, branch checks and report formatting are local implementations. Existing upstream revision pins are unchanged.
 
 Version 0.3.1 beta 2 extends the adapted marketplace repair workflow, local result paging and the Windows CLI adapter. AI Whale added Windows directory identity checks, archive and manifest validation, guarded rollback, response limits and isolated fault tests. The upstream marketplace path handling and pagination were compared through [CodexPlusPlus v2.9.19](https://github.com/BigPizzaV3/CodexPlusPlus/tree/0f04f14eac8df0bb9d19b0f7decfd80dc4aaa1d3). No change to the imported revision or the pinned plugin snapshot.
+
+Version 0.3.3 adds a home screen update banner with animated waves, particles and reduced-motion support. The banner uses the existing verified update flow.
 
 Version 0.3.2 adds a Windows launcher update worker, download progress, cancellation, in-place portable updates and silent installation of verified releases. These are local AI Whale changes. The build uses the existing release verification key and NSIS packaging. The test-only update simulation generates a temporary signing key in memory.
 
