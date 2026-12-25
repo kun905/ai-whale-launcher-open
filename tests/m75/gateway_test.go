@@ -333,7 +333,7 @@ func runM75Gateway(t *testing.T, setup func(*testing.T, *config.Config) m75Devic
 		replay.first, replay.second = read("first.png"), read("second.png")
 		require.False(t, bytes.Equal(replay.first, replay.second))
 	}
-	cfg := &config.Config{LauncherImage: config.LauncherImageConfig{GroupID: 14, Models: "gpt-image-2,gpt-image-2.5-sunburst,gpt-image-2.5-flare"}}
+	cfg := &config.Config{LauncherImage: config.LauncherImageConfig{GroupID: 14, Models: "gpt-image-2,gpt-image-2.5-sunburst,gpt-image-2.5-flare,gpt-image-2.6-flare,gpt-image-2.6-sunburst"}}
 	cfg.LauncherImage.DeviceIDs = map[int64]struct{}{9: {}}
 	secret := make([]byte, 32)
 	_, err := rand.Read(secret)

@@ -247,13 +247,19 @@ namespace AIWhale {
                     Test(api.imageWrites==0 && current.CanLaunch,"legacy image gateway blocks image activation but preserves chat");
                     api.imageMode="local";
                     await click("refresh");
-                    await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='false'");
+                    await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='true'");
                     Test(api.imageWrites==0 && current.Scope!=originalScope &&
                         await web.ExecuteScriptAsync("document.querySelector('#wl-image-model').options.length===3")=="true",
                         "native status exposes only auto and the two offered image models without provisioning");
                     foreach(var action in new[]{"image-enable","image-confirm","image-model","image-disable"})
                         Test(Denied(()=>host.UsageCheckForTest(new Request{action=action,scope=originalScope})),
                             "image action rejects an obsolete device scope "+action);
+                    await click("image-toggle");
+                    await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='false'");
+                    await click("refresh");
+                    await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='false'");
+                    Test(!ImagePreference.DefaultOn(current.Data,home) && api.imageWrites==0 && configStamp()==originalConfig,
+                        "opting out before first launch persists without creating an image key or touching Codex");
                     await click("image-toggle");
                     await WaitForControl(web,dialog+" && document.querySelector('#wl-detail').textContent.includes('测试图片组')"+
                         " && document.querySelector('#wl-detail').textContent.includes('无法找回')");

@@ -1,16 +1,16 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.4.0**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.4.1**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
 
 ### 在 Codex 中生成和编辑图片
 
-[v0.4.0 更新说明](docs/v0.4.0-更新说明.md) · [发布前验收](docs/v0.4.0-发布前验收.md)
+[生图模型和默认设置](docs/M7.8-生图模型与默认设置.md) · [上一版验收](docs/v0.4.0-发布前验收.md)
 
 1. 在「启动与账号」选择 AI Whale 账号，配对当前电脑或刷新账户。每台设备独立确认，无需登记设备号。
-2. 打开「AI 生图」，确认模型、图片计费和本地保存方式。如果检测到个人生图 Skill，请按需选择「使用 AI Whale」。
+2. 首次使用时，「AI 生图」默认打开，首页会显示「启动时开启」。可先关掉开关。检测到个人生图 Skill 时保留原通道，若要切换，请手动开启并选择「使用 AI Whale」。
 3. 退出 Codex 并通过启动器重新打开。在同一项目中可以先生成图片，再指定上一张图片继续编辑。每次编辑会上传选中的参考图，并另存一张新图。
 
-生图默认关闭。生成和编辑使用这台设备的专用图片密钥，按图片分组从账号余额结算。原图保存在发起任务的电脑。关闭 Codex 后，已提交的任务可以继续保存。若网络中断后提示结果未知，请先核对用量，避免重复提交。服务端没有可供补下载的副本。
+自动选择优先使用 GPT Image 2.6 Sunburst，按设备可用列表依次考虑 2.6 Flare、2.5 Sunburst、2.5 Flare、GPT Image 2。手动关闭或指定模型的设置会保留。启动本身不产生图片费用。生成和编辑使用设备专用图片密钥，按图片分组从账号余额结算。原图保存在发起任务的电脑。关闭 Codex 后，已提交的任务可以继续保存。若网络中断后提示结果未知，请先核对用量，避免重复提交。服务端没有可供补下载的副本。
 
 ### 从上一版升级
 
@@ -177,7 +177,7 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.4.0-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
+使用本次构建配套的 `AI-Whale-Launcher-0.4.1-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 

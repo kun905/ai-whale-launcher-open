@@ -22,6 +22,49 @@ namespace AIWhale {
                 const string original="# local preferences\r\n[features]\r\nshell_tool=true\r\n[mcp_servers.notes]\r\ncommand='notes'\r\n";
                 File.WriteAllText(file,original,IO.Utf8);
                 IO.SaveSession(session);
+                var initial=ImageFixture();
+                var defaultApi=new ImageFixtureApi();
+                Test(ImagePreference.DefaultOn(initial,home) && !ImagePreference.DefaultOn(account,home),
+                    "only a new eligible device offers default images");
+                var skill=Path.Combine(home,"skills","aigcwhale-imagegen","SKILL.md");
+                Directory.CreateDirectory(Path.GetDirectoryName(skill));
+                File.WriteAllText(skill,"personal");
+                using(var conflict=new ImageLaunch()){
+                    Test(!ImagePreference.DefaultOn(initial,home) &&
+                        conflict.EnableDefault(defaultApi,initial,initial,session,home,idle)==null &&
+                        defaultApi.writes==0 && File.ReadAllText(skill)=="personal",
+                        "a personal Skill is preserved and never triggers automatic key creation");
+                }
+                File.Delete(skill);
+                using(var staleOffer=new ImageLaunch()){
+                    var mismatch=new ImageFixtureApi();
+                    mismatch.before.image.models=new[]{ImageSecond};
+                    Test(staleOffer.EnableDefault(mismatch,initial,initial,session,home,idle)==null &&
+                        mismatch.writes==0 && ImagePreference.DefaultOn(initial,home),
+                        "stale model list blocks preflight without consuming default activation");
+                }
+                var initialRoot=IO.Root;
+                try{
+                    IO.Root=FolderIn(scratch,"lost receipt");
+                    IO.SaveSession(session);
+                    using(var uncertain=new ImageLaunch()){
+                        var lost=new ImageFixtureApi{missingReceipt=true};
+                        Test(uncertain.EnableDefault(lost,initial,initial,session,home,idle)==null &&
+                            !ImagePreference.DefaultOn(initial,home) &&
+                            uncertain.EnableDefault(lost,initial,initial,session,home,idle)==null &&
+                            lost.writes==1,"a missing receipt does not trigger automatic re-enrolment");
+                    }
+                }finally{IO.Root=initialRoot;}
+                using(var automatic=new ImageLaunch()){
+                    var first=automatic.EnableDefault(defaultApi,initial,initial,session,home,idle);
+                    Test(ImageAccount.Enabled(first) && defaultApi.writes==1 &&
+                        ImagePreference.Read(first,session,home).model=="" &&
+                        File.ReadAllText(file)==original,"first launch confirms default auto once without changing configuration");
+                    ImagePreference.Clear();
+                    Test(!ImagePreference.DefaultOn(initial,home) &&
+                        automatic.EnableDefault(defaultApi,initial,initial,session,home,idle)==null && defaultApi.writes==1,
+                        "legacy cleared choice and manual disable prevent automatic re-enrolment");
+                }
                 ImagePreference.Save(account,session,ImageFirst,false,home);
                 var pref=ImagePreference.Read(account,session,home);
                 int starts=0;

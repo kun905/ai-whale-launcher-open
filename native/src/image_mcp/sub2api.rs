@@ -20,7 +20,11 @@ const STATUS: &str = "/api/v1/launcher/status";
 const TOKEN: &str = "/api/v1/launcher/image-token";
 const GENERATE: &str = "/v1/images/generations/local";
 const EDIT: &str = "/v1/images/edits/local";
-const MODELS: &[&str] = &["gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"];
+// Auto follows launcher priority even when the gateway advertises legacy IDs first.
+const MODELS: &[&str] = &[
+    "gpt-image-2.6-sunburst", "gpt-image-2.6-flare",
+    "gpt-image-2.5-sunburst", "gpt-image-2.5-flare", "gpt-image-2",
+];
 
 #[derive(Deserialize)]
 struct Capabilities {
@@ -195,7 +199,7 @@ fn check_caps(binding: &Binding, net: &mut impl Transport, name: &str, selected:
     let allowed = |model: &&str| MODELS.contains(model) && caps.models.iter().any(|m| m == model);
     match selected {
         Some(m) => Some(m).filter(allowed),
-        None => caps.models.iter().map(String::as_str).find(allowed),
+        None => MODELS.iter().copied().find(allowed),
     }.map(str::to_owned).ok_or(MODEL)
 }
 

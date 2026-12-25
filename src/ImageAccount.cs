@@ -10,7 +10,10 @@ namespace AIWhale {
     internal static class ImageAccount {
         internal const string LocalMode="local";
         internal const string UpgradeNotice="请升级生图网关以支持本机直存。";
-        static readonly string[] Supported={"gpt-image-2","gpt-image-2.5-sunburst","gpt-image-2.5-flare"};
+        // Never depend on server order. Older clients still expect Image 2 first.
+        static readonly string[] Supported={"gpt-image-2.6-sunburst","gpt-image-2.6-flare",
+            "gpt-image-2.5-sunburst","gpt-image-2.5-flare","gpt-image-2"};
+        internal static bool Supports(string model){return Supported.Contains(model);}
         static readonly string[] Required={"generate_image","edit_image","get_image_task"};
 
         static string[] Strings(object raw){
@@ -56,7 +59,7 @@ namespace AIWhale {
 
         internal static string[] Models(Account account){
             if(account==null || account.image==null || account.image.models==null)return new string[0];
-            return account.image.models.Where(m=>Supported.Contains(m)).Distinct().ToArray();
+            return Supported.Where(m=>account.image.models.Contains(m)).ToArray();
         }
         internal static bool Enabled(Account account){
             return account!=null && account.image!=null && account.image.enabled;
@@ -108,7 +111,8 @@ namespace AIWhale {
             return current;
         }
 
-        internal static Account Change(RelayApi api,string session,Account expected,string action,string model,Action guard){
+        internal static Account Change(RelayApi api,string session,Account expected,string action,string model,Action guard,
+            Action beforeEnable=null){
             bool off=action=="image-disable",local=action=="image-model";
             if(!off && !local && action!="image-enable" && action!="image-confirm")throw Changed();
             if(expected==null || expected.device_id<=0 || expected.image==null ||
@@ -125,6 +129,7 @@ namespace AIWhale {
             if(!off && !SameChoices(expected,current))throw Changed();
             if(local || Enabled(current)==!off)return current;
             guard();
+            if(!off && beforeEnable!=null)beforeEnable();
             api.SetImage(session,!off);
             // SetImage validates the explicit boolean receipt. Only after
             // that receipt and two matching disable-only views may status

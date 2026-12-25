@@ -27,14 +27,20 @@ namespace AIWhale {
                 }
                 if(!File.Exists(IO.SessionFile))IO.SaveSession(session);
                 Action guard=()=>{if(IO.ReadSession()!=session)throw new InvalidDataException();};
-                if(args[0]!="enable" && args[0]!="model")return 5;
+                if(args[0]!="enable" && args[0]!="model" && args[0]!="default")return 5;
                 var before=cfg.Read();
                 string plain=IO.Utf8.GetString(ImageRegistration.Plain(home,before));
                 using(ImageMcp.Prepare(home,plain)){}
                 var model=args.Length>1?args[1]:"";
-                var active=ImageAccount.Change(api,session,first,"image-"+args[0],model,guard);
+                Account active;
+                if(args[0]=="default"){
+                    using(var launch=new ImageLaunch())active=launch.EnableDefault(api,first,first,session,home,guard);
+                    if(active==null || ImagePreference.Read(active,session,home).model!="")return 11;
+                }else{
+                    active=ImageAccount.Change(api,session,first,"image-"+args[0],model,guard);
+                    ImagePreference.Save(active,session,model,false,home);
+                }
                 if(!active.image.can_submit || active.image.can_poll || active.image.mode!="local")return 9;
-                ImagePreference.Save(active,session,model,false,home);
                 // Keep the offline model provider, and use the launcher's actual
                 // registration, executable verification and authorization handoff.
                 using(var image=new ImageLaunch()){

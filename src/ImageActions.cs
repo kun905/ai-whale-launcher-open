@@ -13,11 +13,12 @@ namespace AIWhale {
             var canReadLocal=ImageAccount.CanReadLocal(account);
             var models=ImageAccount.Models(account);
             string model="",issue="";
-            bool personal=false,reviewed=false,applied=false,needsConsent=false;
+            bool personal=false,reviewed=false,applied=false,needsConsent=false,defaultOn=false;
             try{
                 var home=SharedConfig.Home(false);
                 personal=ImageMcp.HasPersonalSkill(home);
                 var preference=ImagePreference.Read(account,SessionFor(accountStamp),home);
+                defaultOn=ImagePreference.DefaultOn(account,home);
                 if(preference!=null){
                     reviewed=preference.reviewed;
                     model=preference.model??"";
@@ -33,7 +34,7 @@ namespace AIWhale {
             if(account.ImageShape==ImageResponseShape.DisableOnly)issue="仅可关闭本机生图";
             var group=account.image.group_name??"";
             if(group.Length>60 || group.Any(Char.IsControl))group="";
-            return new {enabled,models,model,groupName=group,personalSkill=personal,reviewed,issue,applied,
+            return new {enabled,defaultOn,models,model,groupName=group,personalSkill=personal,reviewed,issue,applied,
                 available,canSubmit=available && account.image.can_submit,canReadLocal,needsConsent};
         }
 
@@ -52,8 +53,16 @@ namespace AIWhale {
             };
             string cleanup="";
             if(off){
+                if(!ImageAccount.Enabled(expected)){
+                    guard();
+                    if(!ImagePreference.DefaultOn(expected,SharedConfig.Home(false)))throw ChangedSession();
+                    ImagePreference.SkipDefault();
+                    Tip("已关闭默认生图，未创建图片密钥。");
+                    return;
+                }
                 cleanup=await Task.Run(()=>ImageRegistration.Stop());
                 ImagePreference.Clear();
+                ImagePreference.SkipDefault();
             }
             Account fresh=null;
             Exception failure=null;

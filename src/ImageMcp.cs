@@ -29,8 +29,7 @@ namespace AIWhale {
         internal void Bind(long deviceId,long groupId,string pairedSession,string model){
             if(verified.SafeFileHandle.IsClosed || deviceId<=0 || groupId<=0 || Group.IsTier(groupId) ||
                pairedSession!=IO.ReadSession() ||
-               (model!=null && model!="gpt-image-2" && model!="gpt-image-2.5-sunburst" &&
-                model!="gpt-image-2.5-flare"))throw Unavailable();
+               (model!=null && !ImageAccount.Supports(model)))throw Unavailable();
             string target=IO.Data("image-access.dpapi");
             HistoryFile.ValidatePath(target,IO.Root);
             var grant=new {

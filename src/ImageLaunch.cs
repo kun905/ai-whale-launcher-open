@@ -56,6 +56,35 @@ namespace AIWhale {
             selected=current;
             session=pairedSession;
         }
+        // Called only for the visible AI Whale launch button. Status refresh,
+        // account pairing, history sync and official launches never allocate a key.
+        internal Account EnableDefault(RelayApi api,Account shown,Account current,string pairedSession,
+            string home,Action guard){
+            try{
+                guard();
+                if(!ImageAccount.SameChoices(shown,current) || !ImagePreference.DefaultOn(current,home))
+                    throw new Notice("生图设置已变化。");
+                ImageRegistration.RequireHome(home);
+                var text=IO.Utf8.GetString(ImageRegistration.Plain(home,new Provider(home).Read()));
+                if(ImageMcpConfig.Marked(text))throw new Notice("生图配置冲突。");
+                using(ImageMcp.Prepare(home,text)){}
+                var fresh=ImageAccount.Change(api,pairedSession,current,"image-enable","",guard,()=>{
+                    if(!ImagePreference.DefaultOn(current,home) || IO.ReadSession()!=pairedSession)
+                        throw new Notice("本机生图设置已变化。");
+                    // Only consume the default once the read-only preflight has
+                    // passed. Never repeat a write with an ambiguous receipt.
+                    ImagePreference.ClaimDefault();
+                });
+                guard();
+                ImagePreference.Save(fresh,pairedSession,"",false,home);
+                return fresh;
+            }catch(OperationCanceledException){throw;}
+            catch(Exception){
+                guard();
+                Warning="本次仅启用对话。请刷新账户并核对 AI 生图设置。";
+                return null;
+            }
+        }
         internal string Prepare(string home,string route){
             if(!ImageAccount.Enabled(selected))return route;
             try{

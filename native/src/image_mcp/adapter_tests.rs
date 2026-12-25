@@ -21,6 +21,7 @@ fn reply_json(status: u16, value: Value) -> Response {
 }
 
 struct Gateway {
+    models: Vec<&'static str>,
     device: i64,
     group: Option<i64>,
     can_submit: bool,
@@ -38,6 +39,7 @@ struct Gateway {
 impl Gateway {
     fn new() -> Self {
         Self { device:7, group:Some(14), can_submit:true, enabled:true, posts:vec![],
+            models:vec![MODELS[0],MODELS[2]],
             packets:VecDeque::new(), responses:VecDeque::new(), tokens:0, checks:0,
             mode:"local", fail_spawn:false, revoke_on_post:None }
     }
@@ -64,7 +66,7 @@ impl Transport for Gateway {
                 self.checks += 1;
                 assert!(post.is_none());
                 let mut image = json!({"enabled":self.enabled,"available":true,"can_submit":self.can_submit,
-                    "can_poll":false,"billing":"balance","mode":self.mode,"models":[MODELS[0],MODELS[2]],
+                    "can_poll":false,"billing":"balance","mode":self.mode,"models":self.models,
                     "operations":["generate_image","edit_image","get_image_task"]});
                 if let Some(group) = self.group { image["group_id"] = json!(group); }
                 return Ok(reply_json(200,json!({"code":0,"data":{"device_id":self.device,"image":image}})));
@@ -146,6 +148,53 @@ fn execute(client:&mut Client) -> Vec<u8> {
     let packet = client.backend.network.packets.pop_front().unwrap();
     worker(client.backend.binding.as_ref().unwrap(), &mut client.backend.network, &packet).unwrap();
     packet
+}
+
+#[test]
+fn auto_ranks_only_offered_models_and_never_substitutes_an_explicit_choice() {
+    let (_d,mut client) = fixture();
+    let binding = client.backend.binding.as_ref().unwrap();
+    let net = &mut client.backend.network;
+    for op in ["generate_image","edit_image"] {
+        for (i, &top) in MODELS.iter().enumerate() {
+            net.models = MODELS[i..].iter().copied().rev().collect();
+            net.models.insert(0, "gpt-image-99");
+            assert_eq!(check_caps(binding,net,op,None).unwrap(),top);
+            assert_eq!(check_caps(binding,net,op,Some("gpt-image-2")).unwrap(),"gpt-image-2");
+            if i > 0 {
+                assert_eq!(check_caps(binding,net,op,Some(MODELS[i-1])),Err(MODEL));
+            }
+        }
+        net.models.clear();
+        assert_eq!(check_caps(binding,net,op,None),Err(MODEL));
+    }
+    assert_eq!(net.tokens,0);
+    assert!(net.posts.is_empty());
+}
+
+#[test]
+fn all_models_reach_the_correct_generate_and_edit_request() {
+    let catalog = super::super::tools::catalog();
+    for i in 0..2 {
+        assert_eq!(catalog["tools"][i]["inputSchema"]["properties"]["model"]["enum"],json!(MODELS));
+    }
+    for &m in MODELS {
+        let (_d,mut client) = fixture();
+        client.backend.network.models=MODELS.to_vec();
+        let first=call(&mut client,"generate_image",json!({"prompt":"first","model":m}));
+        client.backend.network.finish(PNG);
+        execute(&mut client);
+        assert_eq!(wire::parse(&client.backend.network.posts[0].3).unwrap()["model"],m);
+        let done=poll_job(&mut client,first["task_id"].as_str().unwrap());
+        let edit=call(&mut client,"edit_image",json!({"prompt":"next","model":m,"reference_id":done["reference_id"]}));
+        assert_eq!(edit["status"],"pending");
+        client.backend.network.finish(EDITED);
+        execute(&mut client);
+        let posts=&client.backend.network.posts;
+        assert_eq!(posts.len(),2);
+        assert_eq!(posts[1].0,EDIT);
+        assert!(String::from_utf8_lossy(&posts[1].3).contains(&format!("\r\n\r\n{m}\r\n")));
+    }
 }
 
 #[test]

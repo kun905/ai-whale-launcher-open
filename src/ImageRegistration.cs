@@ -188,6 +188,31 @@ namespace AIWhale {
         public string homeKey {get;set;}
         public long group {get;set;}
         static string FileName {get{return IO.Data("image-choice.dpapi");}}
+        // v0.4.0 left an encrypted {} on explicit disable. An existing choice,
+        // including a cleared or unreadable one, must never trigger auto-enrolment.
+        internal static bool DefaultOn(Account account,string home){
+            if(!ImageAccount.Available(account) || ImageAccount.Enabled(account) ||
+                !account.enabled || String.IsNullOrEmpty(home))return false;
+            try{
+                if(SharedConfig.Pending(home) || ImageMcp.HasPersonalSkill(home))return false;
+                HistoryFile.ValidatePath(FileName,IO.Root);
+                try{File.GetAttributes(FileName);return false;}
+                catch(FileNotFoundException){return true;}
+            }catch{return false;}
+        }
+        internal static void ClaimDefault(){
+            HistoryFile.ValidatePath(FileName,IO.Root);
+            var marker=System.Security.Cryptography.ProtectedData.Protect(IO.Utf8.GetBytes("{}"),null,
+                System.Security.Cryptography.DataProtectionScope.CurrentUser);
+            // Never overwrite a preference saved from another copy of the launcher.
+            using(var stream=new FileStream(FileName,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                stream.Write(marker,0,marker.Length);
+                stream.Flush(true);
+            }
+        }
+        internal static void SkipDefault(){
+            if(!File.Exists(FileName))ClaimDefault();
+        }
         internal static ImagePreference Read(Account account,string session,string home){
             if(!File.Exists(FileName) || account==null || account.image==null || account.image.mode!=ImageAccount.LocalMode)return null;
             HistoryFile.ValidatePath(FileName,IO.Root);

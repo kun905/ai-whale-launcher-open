@@ -39,7 +39,16 @@ namespace AIWhale {
                 on.image.can_submit && !on.image.can_poll && ImageAccount.CanReadLocal(on) &&
                 !ImageAccount.CanReadLocal(off) && on.groups.Single().id==3 && on.balance==2.5m &&
                 ImageAccount.Models(off).SequenceEqual(new[]{ImageFirst,ImageSecond}),
-                "image capability parsing preserves text wallet and supported server model order");
+                "image capability parsing preserves text wallet and ranks supported models");
+            var full=ImageFixture(true);
+            var priority=new[]{"gpt-image-2.6-sunburst","gpt-image-2.6-flare","gpt-image-2.5-sunburst",ImageFirst,ImageSecond};
+            full.image.models=priority.Reverse().Concat(new[]{ImageFirst,"gpt-image-2.7"}).ToArray();
+            Test(ImageAccount.Models(full).SequenceEqual(priority),"automatic model order is stable across old and new gateway lists");
+            foreach(var m in priority){
+                var testApi=new ImageFixtureApi{before=full};
+                Test(ImageAccount.Change(testApi,"fixture",full,"image-model",m,()=>{})==full && testApi.writes==0,
+                    "available image models can be selected locally "+m);
+            }
             var exhausted=ImageFixture(true);
             exhausted.balance=0;
             exhausted.image.can_submit=false;

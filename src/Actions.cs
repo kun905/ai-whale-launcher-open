@@ -139,7 +139,7 @@ namespace AIWhale {
             if(officialLogin!=null)officialLogin.Cancel();
             historyProgress="正在安全停止…";Render();
         }
-        async Task ApplyChannel(string action,LocalConversation choice=null){
+        async Task ApplyChannel(string action,LocalConversation choice=null,bool defaultImages=false){
             var target=desktop;
             bool relay=prefs.mode=="relay",restore=action=="shared-restore",importing=action=="history-import";
             bool replaceRoute=action=="launch" || action=="history-now";
@@ -181,7 +181,27 @@ namespace AIWhale {
                         if(relay){
                             if(choice==null)device=new RelaySelection(account,accountStamp);
                             if(device==null)throw new Notice("请重新选择要打开的对话。");
+                            var shown=account;
                             await CheckRelay(device,true);
+                            if(defaultImages && action=="launch" && choice==null && !ImageAccount.Enabled(account)){
+                                var current=account;
+                                var pairingStamp=accountStamp;
+                                var session=SessionFor(pairingStamp);
+                                Action checkImage=()=>{
+                                    stop.Token.ThrowIfCancellationRequested();
+                                    guard();
+                                    device.CheckSession(SessionStamp());
+                                };
+                                op.Report("preflight","正在准备本机 AI 生图");
+                                var activated=await Task.Run(()=>images.EnableDefault(relayApi,shown,current,session,home,checkImage));
+                                checkImage();
+                                if(activated!=null){
+                                    device.Check(activated,pairingStamp);
+                                    var ticket=usage.Begin(pairingStamp,DateTimeOffset.UtcNow);
+                                    if(!usage.Complete(ticket,SessionStamp(),activated,DateTimeOffset.UtcNow))throw ChangedSession();
+                                    usage.RequireLaunch();
+                                }
+                            }
                             if(ImageAccount.Enabled(account))images.Select(account,SessionFor(accountStamp));
                         }else if(expected!=null){
                             if(home!=signedHome)throw new Notice("数据目录已变化，请重新核对登录。");
@@ -448,7 +468,7 @@ namespace AIWhale {
                         Tip("本机已换组，从下一次请求开始按新分组计费。");break;
                     case "history-list":await ShowConversations();break;
                     case "launch":case "history-import":case "history-now":
-                        await ApplyChannel(r.action);break;
+                        await ApplyChannel(r.action,defaultImages:r.action=="launch" && r.value=="image-auto");break;
                     case "history-open":
                         var choice=choices==null?null:choices.FirstOrDefault(x=>x.id==r.value);
                         if(choice==null)throw new Notice("请重新选择本机对话。");

@@ -77,7 +77,15 @@ def exercise(proc, full):
     check(exchange(ping, "探针🐋", "ping")["result"] == {}, "Ping")
     actual = rpc("tools/list")["result"]
     check(actual == CATALOG, "Embedded tool manifest differs from the launcher")
-    check([(t["name"], t["inputSchema"]) for t in actual["tools"]] ==
+    import copy
+    compatible = copy.deepcopy(actual["tools"])
+    for tool in compatible[:2]:
+        prop = tool["inputSchema"]["properties"]["model"]
+        check(prop["enum"] == ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst",
+                              "gpt-image-2.5-flare", "gpt-image-2"], "Unexpected image models")
+        prop.pop("description")
+        prop["enum"] = [prop["enum"][n] for n in (4, 2, 3)]
+    check([(t["name"], t["inputSchema"]) for t in compatible] ==
           [(t["name"], t["inputSchema"]) for t in BASELINE["tools"]], "M7.0 tool inputs changed")
     check(actual["tools"][2]["annotations"]["openWorldHint"] is False, "Task lookup is local")
     if not full:
@@ -92,6 +100,8 @@ def exercise(proc, full):
         ("edit_image", dict(prompt=PROMPT, reference_id=IMAGE, model="gpt-image-2.5-sunburst",
                             size="1536x1024")),
         ("generate_image", dict(prompt=PROMPT, model="gpt-image-2.5-flare", size="1024x1536")),
+        ("generate_image", dict(prompt=PROMPT, model="gpt-image-2.6-sunburst")),
+        ("edit_image", dict(prompt=PROMPT, reference_id=IMAGE, model="gpt-image-2.6-flare")),
         ("get_image_task", dict(task_id=JOB)),
     ]:
         result = rpc("tools/call", name=name, arguments=arguments)["result"]

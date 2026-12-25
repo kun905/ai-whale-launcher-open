@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]param([switch]$FromBeta1,[switch]$Candidate,[switch]$From033,[switch]$FromBeta2)
+﻿[CmdletBinding()]param([switch]$Candidate,[switch]$From040,[switch]$From041Beta1)
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $temporary=Join-Path $env:TEMP ('AIWhalePackageTest-'+[Guid]::NewGuid().ToString('N'))
@@ -12,22 +12,22 @@ $release=if($target.Contains('-beta.') -or $Candidate){"dist/v$target"}else{'dis
 $settings=Get-Content -LiteralPath "$release/manifest.json" -Raw | ConvertFrom-Json
 if($settings.tag -cne "v$target"){throw 'Wrong release manifest'}
 $previous=$null
-$oldVersion='0.4.0-beta.1'
-if($From033 -or $FromBeta2){
-    if(!$Candidate -or $FromBeta1 -or ($From033 -and $FromBeta2) -or $target -ne '0.4.0'){throw 'Select either -From033 or -FromBeta2 with the v0.4.0 candidate'}
-    $oldVersion='0.3.3'
-    $previous=(Resolve-Path 'dist/v0.3.3/AI-Whale-Launcher-0.3.3-windows-x64-setup.exe').Path
-    $oldZip=(Resolve-Path 'dist/v0.3.3/AI-Whale-Launcher-0.3.3-windows-x64-portable.zip').Path
-    if((Get-FileHash -LiteralPath $previous).Hash -ne '2b445a8f2823616b57e179cdbd00e3d3314df74b97f2e12dc4e95ff8d523c9db' -or
-       (Get-FileHash -LiteralPath $oldZip).Hash -ne '11d1f4e7329b3463ce8fda6f2ed409a9187659d45c520683ba39aa078a27849f'){throw 'Unexpected v0.3.3 files'}
+$oldVersion=$null
+if($From040 -or $From041Beta1){
+    if(!$Candidate -or ($From040 -and $From041Beta1) -or $target -ne '0.4.1'){throw 'Select either -From040 or -From041Beta1 with the v0.4.1 candidate'}
+    $oldVersion='0.4.0'
+    $previous=(Resolve-Path 'dist/v0.4.0/AI-Whale-Launcher-0.4.0-windows-x64-setup.exe').Path
+    $oldZip=(Resolve-Path 'dist/v0.4.0/AI-Whale-Launcher-0.4.0-windows-x64-portable.zip').Path
+    if((Get-FileHash -LiteralPath $previous).Hash -ne '0dd6a113113df431344a677b9baedc83451e3ba71219967e97cffa2d61a2b36c' -or
+       (Get-FileHash -LiteralPath $oldZip).Hash -ne 'd0f89462f10aa8d4e4c2697133fb582f15afd98c0e1035a7e6813c660745ba67'){throw 'Unexpected v0.4.0 files'}
 }
-if($FromBeta2){
-    # Register v0.3.3 in a temporary stable folder, then run the Beta updater.
-    $workerVersion='0.4.0-beta.2'
-    $betaSetup=(Resolve-Path 'dist/v0.4.0-beta.2/AI-Whale-Launcher-0.4.0-beta.2-windows-x64-setup.exe').Path
-    $oldZip=(Resolve-Path 'dist/v0.4.0-beta.2/AI-Whale-Launcher-0.4.0-beta.2-windows-x64-portable.zip').Path
-    if((Get-FileHash -LiteralPath $betaSetup).Hash -ne 'b1d3e6415e50902c104830bae19d480c770748eeab6aaf34d6f0e3428e6b0d34' -or
-       (Get-FileHash -LiteralPath $oldZip).Hash -ne '28e73e41392774253b8a52edab4cab1fa228f79fcf15bae99d94d89dedbf3a03'){throw 'Unexpected v0.4.0-beta.2 files'}
+if($From041Beta1){
+    # Register v0.4.0 in a temporary stable folder, then run the Beta updater.
+    $workerVersion='0.4.1-beta.1'
+    $betaSetup=(Resolve-Path 'dist/v0.4.1-beta.1/AI-Whale-Launcher-0.4.1-beta.1-windows-x64-setup.exe').Path
+    $oldZip=(Resolve-Path 'dist/v0.4.1-beta.1/AI-Whale-Launcher-0.4.1-beta.1-windows-x64-portable.zip').Path
+    if((Get-FileHash -LiteralPath $betaSetup).Hash -ne 'e0ee970ff46b4c8c10d34d9ed1506ea77f86531f4dbde64069da12beb7e4ea42' -or
+       (Get-FileHash -LiteralPath $oldZip).Hash -ne '568dba6a5011ab44ba89791c89b8e2acf26476a0c8953a3d427bd22e50f58d11'){throw 'Unexpected v0.4.1-beta.1 files'}
     $betaFolder=Join-Path $temporary '测试版 Beta'
     $betaKey='HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/AIWhaleLauncherBeta'
     $betaLinks=@('Programs','Desktop') | ForEach-Object {Join-Path ([Environment]::GetFolderPath($_)) 'AI Whale 启动器 测试版.lnk'}
@@ -35,11 +35,6 @@ if($FromBeta2){
         if(Test-Path -LiteralPath $file){throw 'Beta test would overlap an existing installation or shortcut'}
     }
 }else{$workerVersion=$oldVersion}
-if($FromBeta1){
-    if($target -ne '0.4.0-beta.2'){throw 'Use this upgrade fixture only with v0.4.0-beta.2'}
-    $previous=(Resolve-Path 'dist/v0.4.0-beta.1/AI-Whale-Launcher-0.4.0-beta.1-windows-x64-setup.exe').Path
-    if((Get-FileHash -LiteralPath $previous).Hash -ne '25fb5ad82dc374bf57f8d62ddac5bcfe4b0f09aa4d816c568e81feb1cae2d446'){throw 'Unknown previous build'}
-}
 $version=$settings.tag.Substring(1)
 $beta=$version.Contains('-beta.')
 $suffix=if($beta){'Beta'}else{''}
@@ -120,7 +115,7 @@ function Invoke-WhaleBetaUpgrade {
         }
     }
 }
-if($From033 -or $FromBeta2){
+if($From040 -or $From041Beta1){
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /codepage:65001 "/out:$temporary\PreviousUpdater.exe" tests\PreviousUpdater.cs
     if($LASTEXITCODE){throw 'Cannot compile updater compatibility test'}
     Expand-Archive -LiteralPath $oldZip -DestinationPath $portable
@@ -161,8 +156,8 @@ try{
         try{Invoke-WhaleSetup $setup '/S' $false}finally{$lock.Dispose()}
         if($oldHash -ne (Get-FileHash -LiteralPath "$installed/AIWhaleLauncher.exe").Hash -or
            (Get-ItemPropertyValue -LiteralPath $uninstall -Name DisplayVersion) -ne $oldVersion){throw 'Busy upgrade changed the previous installation'}
-        if($FromBeta2){Invoke-WhaleBetaUpgrade}
-        elseif($From033){Invoke-WhalePreviousUpdater $installed 'setup'}
+        if($From041Beta1){Invoke-WhaleBetaUpgrade}
+        elseif($From040){Invoke-WhalePreviousUpdater $installed 'setup'}
         else{Invoke-WhaleSetup $setup '/S'}
         "PASS existing $oldVersion preserved on sharing violation, then upgraded in place"
     }else{

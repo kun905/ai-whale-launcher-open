@@ -359,6 +359,26 @@ const account={name:'Lin',email:'l•••@example.com',balance:17.8,today:1.25
  assert(await page.isHidden('#wl-image'))
  await send({...m4,image:{...images,models:['<img src=x>']}})
  assert(await imageSwitch.isDisabled()&&await page.isDisabled('#wl-image-model'))
+ const freshImages={...images,defaultOn:true,models:[...images.models,'gpt-image-2.6-flare','gpt-image-2.6-sunburst','gpt-image-2.6-flare','other']}
+ await send({...m4,image:freshImages})
+ assert.equal(await imageSwitch.getAttribute('aria-checked'),'true')
+ assert.match(await text('image-status'),/启动时开启/)
+ assert.deepEqual(await page.locator('#wl-image-model option').allTextContents(),
+   ['自动 · 2.6 Sunburst','GPT Image 2.6 Sunburst','GPT Image 2.6 Flare','GPT Image 2.5 Sunburst','GPT Image 2.5 Flare','GPT Image 2'])
+ await shot('m78-default')
+ await click('primary');await scoped('launch','image-auto')
+ await page.selectOption('#wl-image-model','gpt-image-2.6-flare')
+ assert.match(await text('detail'),/2.6 Flare/)
+ await click('stay')
+ assert.equal(await page.inputValue('#wl-image-model'),'')
+ await click('image-toggle');await scoped('image-disable')
+ await send({...m4,image:{...freshImages,personalSkill:true}})
+ assert.equal(await imageSwitch.getAttribute('aria-checked'),'false')
+ await click('primary');await scoped('launch')
+ await send({...m4,image:{...freshImages,enabled:true,defaultOn:false,model:images.models[0],canSubmit:true}})
+ assert.equal(await page.inputValue('#wl-image-model'),'gpt-image-2')
+ await page.selectOption('#wl-image-model','gpt-image-2.6-sunburst')
+ await scoped('image-model','gpt-image-2.6-sunburst')
  await send(m4)
  await click('primary');await scoped('launch')
  await click('limits');assert.deepEqual(await last(),{action:'limits',value:''})
@@ -1152,7 +1172,7 @@ const account={name:'Lin',email:'l•••@example.com',balance:17.8,today:1.25
  const problems=[]
  for(const [width,height] of dimensions){
    await page.setViewportSize({width,height})
-   const failed=await page.evaluate(({state,relay,fresh,report,anonymous,m3,orphan,single,m4,offline,projects,candidate,imageOn})=>{
+   const failed=await page.evaluate(({state,relay,fresh,report,anonymous,m3,orphan,single,m4,offline,projects,candidate,imageOn,freshImages})=>{
      const $=id=>document.getElementById('wl-'+id)
      const show=data=>window.receive('state',data)
      const issues=[]
@@ -1201,6 +1221,7 @@ const account={name:'Lin',email:'l•••@example.com',balance:17.8,today:1.25
      show(relay);check('relay',['primary','devices','recharge','refresh','tiers'])
      show({...m4,latest:'v0.3.3'});check('home-update',['home-update','primary','recharge','tiers'])
      show({...m4,image:imageOn});check('image-enabled',['image-toggle','image-model','image-title','primary'])
+     show({...m4,image:freshImages});check('image-default',['image-toggle','image-model','image-title','primary'])
      show({...m4,image:imageOn,latest:'v0.3.4'});check('image-update',['home-update','image-toggle','image-model','primary'])
      for(const id of ['image','image-status','image-detail']){
        if($(id).scrollWidth>$(id).clientWidth+1)issues.push(['image-update',id,'truncated'])
@@ -1291,7 +1312,7 @@ const account={name:'Lin',email:'l•••@example.com',balance:17.8,today:1.25
      check('market-next',['market-prev','market-next','market-nav'])
      $('scan').click();$('open-launch').click()
      return issues
-   },{state,relay,fresh,report,anonymous,m3,orphan,single,m4,offline,projects,candidate,imageOn})
+   },{state,relay,fresh,report,anonymous,m3,orphan,single,m4,offline,projects,candidate,imageOn,freshImages})
    if(failed.length)problems.push([width,height,failed])
    if([428,540,848].includes(width)){
      await send({...m4,image:imageOn,latest:'v0.3.4'})

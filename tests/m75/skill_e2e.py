@@ -88,7 +88,7 @@ def bridge(folder, index, args, previous, port):
 
 
 def exercise(folder, args, site, port):
-    configure(folder, site, port)
+    configure(folder, site, port, fixed_model=MODEL)
     outputs = []
     images = []
     captions = []

@@ -197,7 +197,7 @@ def driver(folder, *args):
 
 
 PROMPT = "生成一张纸雕小鲸鱼海报"
-MODELS = ["gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]
+MODELS = ["gpt-image-2.6-sunburst", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare"]
 
 
 class Responses(http.server.BaseHTTPRequestHandler):
@@ -379,7 +379,7 @@ def check_unknown(result, job):
           "Lost response must stay unknown without further polling or resubmission")
 
 
-def configure(folder, site, port):
+def configure(folder, site, port, fixed_model=None):
     config = folder / "codex/config.toml"
     config.write_text(f'''model_provider="whale1"
 model="gpt-5.4"
@@ -395,7 +395,10 @@ request_max_retries=0
 stream_max_retries=0
 ''', encoding="utf-8")
     check(stats(port)["allocations"] == 0, "Unexpected pre-existing authorization")
-    driver(folder, "enable")
+    if fixed_model:
+        driver(folder, "enable", fixed_model)
+    else:
+        driver(folder, "default")
     check(stats(port)["allocations"] == 1, "Wrong device key count")
     print("PASS .NET device opt-in, Go HTTP status, DPAPI grant and verified image registration", flush=True)
     return config

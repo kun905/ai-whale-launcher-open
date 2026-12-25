@@ -957,11 +957,15 @@ function usageHint(s){
   return '请刷新账户并核对本机分组'
 }
 const imageNames=new Map([
-  ['','自动选择'],['gpt-image-2','GPT Image 2'],
-  ['gpt-image-2.5-sunburst','GPT Image 2.5 Sunburst'],['gpt-image-2.5-flare','GPT Image 2.5 Flare']
+  ['','自动选择'],
+  ['gpt-image-2.6-sunburst','GPT Image 2.6 Sunburst'],['gpt-image-2.6-flare','GPT Image 2.6 Flare'],
+  ['gpt-image-2.5-sunburst','GPT Image 2.5 Sunburst'],['gpt-image-2.5-flare','GPT Image 2.5 Flare'],
+  ['gpt-image-2','GPT Image 2']
 ])
 const imageOffer=s=>s.mode==='relay'&&s.account&&!needsLogin(s)&&typeof s.usage?.scope==='string'&&s.usage.scope?s.image:null
-const imageModels=i=>[...new Set((Array.isArray(i.models)?i.models:[]).filter(m=>m&&imageNames.has(m)))]
+const imageModels=i=>[...imageNames.keys()].filter(m=>m&&Array.isArray(i.models)&&i.models.includes(m))
+const imageDefault=i=>!!i?.defaultOn&&!i.enabled&&i.available&&!i.personalSkill&&imageModels(i).length>0
+const autoName=models=>models.length?'自动 · '+imageNames.get(models[0]).replace(/^GPT Image /,''):'自动选择'
 const imageConflict=i=>i.personalSkill&&!i.reviewed
 const localImageNotice='从启动器打开 Codex 时，独立助手会在后台等待结果，原图直存本机。关闭生图或切回官方后，助手不再接新任务，已发出的请求仍会将结果保存到原目录。重启电脑后，需从启动器再次打开 Codex 才能接新任务。\n若断网或关机，可能已扣费却无法找回图片。请先核对用量，避免重复提交。'
 const imageDialogKey=s=>JSON.stringify([s.usage?.scope,s.busy,s.shared?.pending,imageOffer(s)])
@@ -985,7 +989,7 @@ function confirmLocalImage(model){
   if(model&&!imageModels(i).includes(model))return
   const group=i.groupName?'「'+i.groupName+'」':''
   const key=i.enabled?'沿用本机已有的图片密钥。':'首次开启会为本机创建独立图片密钥。'
-  imageConfirm(i.enabled?'确认本机直存？':'开启本机 AI 生图？',key+'生图按图片分组'+group+'计费，与对话共用账号余额。下次启动 Codex 后使用「'+imageNames.get(model)+'」。\n'+localImageNotice,
+  imageConfirm(i.enabled?'确认本机直存？':'开启本机 AI 生图？',key+'生图按图片分组'+group+'计费，与对话共用账号余额。下次启动 Codex 后使用「'+(model?imageNames.get(model):autoName(imageModels(i)))+'」。\n'+localImageNotice,
     imageConflict(i)?'下一步':i.enabled?'确认直存':'开启生图',()=>imageConflict(i)?confirmImageChannel(model):post('image-enable',model))
 }
 bind('image-choose',()=>{
@@ -997,6 +1001,7 @@ bind('image-choose',()=>{
 bind('image-toggle',()=>{
   if(!imageReady(state))return
   const i=state.image
+  if(imageDefault(i)){post('image-disable');return}
   if(i.enabled){
     imageConfirm('关闭本机生图？','后台助手将停止接收新任务。已发出的请求仍可能计费，结果会保存到原目录。请保持联网，等待图片保存完成。对话和已保存的原图不受影响。','关闭生图',()=>post('image-disable'))
     return
@@ -1007,6 +1012,11 @@ bind('image-toggle',()=>{
 $('image-model').onchange=()=>{
   const i=state.image,model=$('image-model').value
   if(!imageSelectable(state)||model&&!imageModels(i).includes(model))return
+  if(imageDefault(i)){
+    $('image-model').value=''
+    if(model)confirmLocalImage(model)
+    return
+  }
   if(!i.enabled||imageConflict(i)||i.needsConsent){
     imageDraft={key:imageDialogKey(state),model}
     drawImage(state)
@@ -1031,6 +1041,7 @@ function drawImage(s){
     return
   }
   const models=imageModels(i),enabled=!!i.enabled,review=enabled&&i.available&&(imageConflict(i)||i.needsConsent)
+  const pending=imageDefault(i),on=enabled||pending
   const canChoose=imageSelectable(s)
   if(imageDraft&&imageDraft.key!==imageDialogKey(s))imageDraft=null
   const selected=imageDraft?.model??i.model??''
@@ -1047,6 +1058,7 @@ function drawImage(s){
       option.disabled=!!unavailable
     }
   }
+  select.options[0].textContent=autoName(models)
   select.value=selected
   select.title=(select.selectedOptions[0]?.textContent||'生图模型')+' · 更换模型后下次启动生效'
   select.disabled=!canChoose
@@ -1055,9 +1067,9 @@ function drawImage(s){
   hide('image-choose',!review||invalid)
   $('image-choose').disabled=!review||!canChoose||invalid
   toggle.disabled=enabled?!imageReady(s):!canChoose||invalid
-  toggle.setAttribute('aria-checked',String(enabled))
-  toggle.title=enabled?'关闭本机 AI 生图':'开启本机 AI 生图'
-  section.dataset.enabled=String(enabled)
+  toggle.setAttribute('aria-checked',String(on))
+  toggle.title=on?'关闭本机 AI 生图':'开启本机 AI 生图'
+  section.dataset.enabled=String(on)
   let issue=i.issue
   if(!issue){
     if(enabled&&i.canReadLocal&&!i.available&&!invalid&&!review)issue='仅可查询本机任务'
@@ -1066,8 +1078,8 @@ function drawImage(s){
     else if(review)issue='检测到个人生图 Skill'
     else if(enabled&&!i.canSubmit)issue=i.canReadLocal?'仅可查询本机任务':'暂不能提交图片'
   }
-  const status=!freshUsage(s)?'待刷新':review?'待确认':issue?'受限':!enabled?'未开启':i.applied?'已启用':'下次启动生效'
-  const detail=issue||'原图存本机，共用余额'
+  const status=!freshUsage(s)?'待刷新':review?'待确认':issue?'受限':pending?'启动时开启':!enabled?'未开启':i.applied?'已启用':'下次启动生效'
+  const detail=issue||(pending?'原图存本机，生图按量扣费':!enabled&&imageConflict(i)?'已保留个人生图 Skill':'原图存本机，共用余额')
   section.dataset.issue=String(!!issue)
   section.title=[status,detail,i.groupName].filter(Boolean).join(' · ')+(i.available?'\n'+localImageNotice:'')
   label('image-status',status);label('image-detail',detail)
@@ -1342,7 +1354,7 @@ bind('primary',()=>{
   if(relay && (needsLogin(state)||!state.account)){post(needsLogin(state)?'login':'refresh');return}
   if(relay&&!canApply(state))return
   if(!state.version||state.programChoiceRequired){installer();return}
-  post('launch')
+  post('launch',relay&&imageSelectable(state)&&imageDefault(state.image)?'image-auto':'')
 })
 bridge.addEventListener('message',e=>{
   const {type,data}=e.data
