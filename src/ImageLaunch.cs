@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+
+namespace AIWhale {
+    // Prepare under the same backup/commit as the channel. Hold the verified
+    // program until the final device check and the Codex launch handoff.
+    internal sealed class ImageLaunch:IDisposable {
+        ImageMcp helper;
+        Account selected;
+        string session;
+        ImagePreference choice;
+        readonly Func<ProcessStartInfo,string> startHost;
+        internal bool HostReady {get;private set;}
+        internal string Warning {get;private set;}
+        internal string Executable {get{return helper==null?null:helper.Executable;}}
+
+        internal ImageLaunch():this(StartHost){}
+        internal ImageLaunch(Func<ProcessStartInfo,string> start){startHost=start;}
+
+        // The host belongs to this activation, not to Codex's stdio process tree.
+        // It reads the protected grant itself and receives no launch credentials.
+        static ProcessStartInfo HostCommand(string executable){
+            var info=new ProcessStartInfo(executable,"local-host"){
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(executable),
+                RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true
+            };
+            info.EnvironmentVariables.Clear();
+            foreach(string key in new[]{"SystemRoot","SystemDrive","WINDIR","USERPROFILE","APPDATA","LOCALAPPDATA","TEMP","TMP"}){
+                var value=Environment.GetEnvironmentVariable(key);
+                if(!String.IsNullOrEmpty(value))info.EnvironmentVariables[key]=value;
+            }
+            return info;
+        }
+        static string StartHost(ProcessStartInfo info){
+            using(var process=Process.Start(info))
+            using(var output=process.StandardOutput){
+                bool ready=false;
+                try{
+                    process.StandardInput.Close();
+                    process.StandardError.Close();
+                    var hello=output.ReadLineAsync();
+                    ready=hello.Wait(3000) && hello.Result=="READY" && !process.HasExited;
+                    return ready?hello.Result:null;
+                }finally{
+                    // Only this unready child can be stopped. Older hosts may
+                    // still be finishing paid requests from another activation.
+                    if(!ready && !process.HasExited)process.Kill();
+                }
+            }
+        }
+
+        internal void Select(Account current,string pairedSession){
+            selected=current;
+            session=pairedSession;
+        }
+        internal string Prepare(string home,string route){
+            if(!ImageAccount.Enabled(selected))return route;
+            try{
+                if(ImageAccount.Legacy(selected))throw new Notice(ImageAccount.UpgradeNotice+"本次仅启用对话。");
+                if(selected.ImageShape==ImageResponseShape.DisableOnly)
+                    throw new Notice("本机生图暂不可用，可在首页关闭生图。本次仅启用对话。");
+                choice=ImagePreference.Read(selected,session,home);
+                if(choice==null)throw new Notice("本站生图已开启，请在启动器首页确认本机直存。本次仅启用对话。");
+                ImageRegistration.RequireHome(home);
+                if(!Allowed(selected))throw new Notice("生图分组或所选模型暂不可用，本次仅启用对话。");
+                if(ImageMcpConfig.Marked(route))throw new Notice("生图配置归属不明，已保留原设置。");
+                helper=ImageMcp.Prepare(home,route,personalSkillReviewed:choice.reviewed);
+                return helper.Configuration;
+            }catch(Notice e){Warning=e.Message;}
+            catch(Exception){Warning="未能安全准备生图助手，本次仅启用对话。";}
+            return route;
+        }
+        bool Allowed(Account data){
+            return data!=null && data.device_id==choice.device_id && ImageAccount.CanReadLocal(data) &&
+                data.image.group_id==choice.group &&
+                (choice.model=="" || ImageAccount.Models(data).Contains(choice.model));
+        }
+        internal void Activate(string home,Account current){
+            if(helper==null)return;
+            if(!String.Equals(helper.Configuration,IO.Utf8.GetString(new Provider(home).Read()),StringComparison.Ordinal))
+                throw new Notice("Codex 配置已变化，请刷新后重新启动。");
+            if(!Allowed(current) || !ImageAccount.SameChoices(selected,current)){
+                Warning="生图权限已变化，本次仅启用对话。请刷新账户核对。";
+                return;
+            }
+            try{
+                helper.Bind(choice.device_id,choice.group,session,choice.model==""?null:choice.model);
+                if(startHost(HostCommand(Executable))=="READY"){
+                    HostReady=true;
+                    return;
+                }
+            }catch(Exception){/* Never surface a process error or raw output in the launcher. */}
+            Warning="本机生图助手未能启动，本次仅启用对话。请退出 Codex 后从启动器重试。";
+            Abort();
+        }
+        internal void Abort(){
+            HostReady=false;
+            if(helper==null)return;
+            try{helper.AbortActivation();}
+            catch(Exception){Warning="本机生图助手启动失败，无法核实授权是否已撤销。请在首页关闭生图。";}
+        }
+        public void Dispose(){if(helper!=null)helper.Dispose();}
+    }
+}

@@ -1,0 +1,48 @@
+{
+  "tools": [
+    {
+      "name": "generate_image",
+      "description": "根据用户的明确需求生成一张图片，可能扣费。原样传入用户指定的模型，未指定时省略。pending 时等待指定秒数后用 get_image_task 查询，unknown 时停止并提醒核对用量。禁止自动重投。完成后用本地路径展示图片。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": { "type": "string", "minLength": 1, "maxLength": 4000 },
+          "model": { "type": "string", "enum": ["gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"] },
+          "size": { "type": "string", "enum": ["auto", "1024x1024", "1536x1024", "1024x1536"] }
+        },
+        "required": ["prompt"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "idempotentHint": false, "openWorldHint": true }
+    },
+    {
+      "name": "edit_image",
+      "description": "按要求上传本机已生成的参考图进行编辑，另存一张新图片，可能扣费。reference_id 只能取自当前项目已完成的图片结果。pending 时按指定间隔查询原任务，unknown 时停止。禁止自动重投。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": { "type": "string", "minLength": 1, "maxLength": 4000 },
+          "reference_id": { "type": "string", "pattern": "^img_[a-z0-9]{32}$" },
+          "model": { "type": "string", "enum": ["gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"] },
+          "size": { "type": "string", "enum": ["auto", "1024x1024", "1536x1024", "1024x1536"] }
+        },
+        "required": ["prompt", "reference_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "idempotentHint": false, "openWorldHint": true }
+    },
+    {
+      "name": "get_image_task",
+      "description": "只查本机任务和已保存的图片，不会再次生图。pending 时按 retry_after_seconds 等待后再查，完成后用返回的路径展示图片，unknown 时停止并提醒用户核对用量。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string", "pattern": "^job_[a-z0-9]{32}$" }
+        },
+        "required": ["task_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false }
+    }
+  ]
+}

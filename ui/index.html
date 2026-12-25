@@ -164,8 +164,21 @@
               <div class="wl-spread details">
                 <small id="wl-expires" title="本机设备授权的有效期，按本地时间显示"></small>
                 <button class="wl-text" id="wl-limits" title="在网站查看和设置本机密钥限额">设备限额 ↗</button>
+                <button type="button" class="wl-text" id="wl-copy-device" aria-label="复制本机设备号" title="复制本次授权的数字设备号，不含配对码或密钥" hidden>
+                  <svg aria-hidden="true" class="wl-glyph" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg>本机设备号
+                </button>
                 <button class="wl-text" id="wl-devices">授权设备 ↗</button>
               </div>
+            </section>
+            <section id="wl-image" aria-labelledby="wl-image-title" hidden>
+              <svg class="wl-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-6M4 18l5-5a2 2 0 0 1 3 0l2 2 2-2a2 2 0 0 1 3 0l2 2"/><circle cx="8" cy="9" r="1.25"/><path d="m18 2 1.3 3.7L23 7l-3.7 1.3L18 12l-1.3-3.7L13 7l3.7-1.3Z"/></svg>
+              <div class="wl-image-copy">
+                <div><b id="wl-image-title">AI 生图</b><small id="wl-image-status" role="status"></small></div>
+                <small id="wl-image-detail"></small>
+              </div>
+              <select id="wl-image-model" aria-label="生图模型" aria-describedby="wl-image-detail"></select>
+              <button type="button" id="wl-image-choose" class="wl-text" aria-haspopup="dialog" hidden>选择通道</button>
+              <button type="button" id="wl-image-toggle" role="switch" aria-checked="false" aria-haspopup="dialog" aria-labelledby="wl-image-title" aria-describedby="wl-image-status wl-image-detail"></button>
             </section>
             <div id="wl-guide" class="wl-inline" hidden>
               <b id="wl-guide-title">使用 AI Whale 账号</b>
@@ -461,6 +474,6 @@
       <p id="wl-switch-detail" hidden></p>
       <div class="wl-spread"><small id="wl-switch-hint"></small><button type="button" class="wl-small" id="wl-history-stop">取消</button></div>
     </dialog>
-    <dialog id="wl-dialog"><h2 id="wl-question"></h2><p id="wl-detail"></p><div><button class="wl-small" id="wl-stay">取消</button><button class="wl-primary" id="wl-accept">确认</button></div></dialog>
+    <dialog id="wl-dialog" aria-labelledby="wl-question" aria-describedby="wl-detail"><h2 id="wl-question"></h2><p id="wl-detail"></p><div><button class="wl-small" id="wl-stay">取消</button><button class="wl-primary" id="wl-accept">确认</button></div></dialog>
   </section>
 <script>__JS__</script></body></html>

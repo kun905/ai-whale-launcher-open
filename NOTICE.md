@@ -5,7 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-The corresponding source archive for this release is `AI-Whale-Launcher-0.3.3-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
+The corresponding source archive for this version is `AI-Whale-Launcher-0.4.0-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
+
+AI Whale contributors added a device-scoped local image helper, background file delivery, device identification and pilot controls on 2026-12-25.
 
 AI Whale contributors, 2026-12-23: added read-only per-conversation diagnostics, synthetic pagination checks and a dedicated Windows launch mode. The diagnostics use the existing adapted history reader and manager UI. No upstream revision change in this beta.
 

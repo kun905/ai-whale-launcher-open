@@ -88,7 +88,7 @@ namespace AIWhale {
         }
         static bool SameChoices(Account before,Account after){
             return before.device_id==after.device_id && before.name==after.name && before.email==after.email &&
-                before.group_id==after.group_id && before.enabled==after.enabled &&
+                before.group_id==after.group_id && before.enabled==after.enabled && ImageAccount.SameChoices(before,after) &&
                 before.groups.Length==after.groups.Length && before.groups.Zip(after.groups,
                     (a,b)=>a.id==b.id && a.rate==b.rate && a.subscription==b.subscription).All(match=>match);
         }

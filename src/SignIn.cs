@@ -162,6 +162,7 @@ namespace AIWhale {
                             return;
                         }
                         if(hasSession || previous!=SessionStamp())throw ChangedSession();
+                        ImageMcp.Disarm();
                         IO.SaveSession(result.session);
                         usage.Reset(SessionStamp());
                         CloseSignIn();code="";pairLink="";

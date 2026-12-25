@@ -17,8 +17,8 @@ namespace AIWhale {
             try{
                 text=IO.Utf8.GetString(input).TrimStart('\uFEFF');
                 root=Parse(text);
-            }catch(System.Text.DecoderFallbackException){return "";}
-            catch(Notice){return "";}
+            }catch(System.Text.DecoderFallbackException){return UnreadableBase(input);}
+            catch(Notice){return UnreadableBase(input);}
             if(root.ContainsKey("sqlite_home") || root.ContainsKey("experimental_thread_store"))
                 throw new Notice("检测到独立数据库目录，已停止切换以免对话写入错误的目录。");
 
@@ -54,6 +54,12 @@ namespace AIWhale {
             string plain=doc.ToString();
             if(!SameSettings(Parse(plain),root))throw new Notice("无法保留原有的非通道设置，未写入配置。");
             return SharedPlain(plain);
+        }
+        static string UnreadableBase(byte[] input){
+            string raw=System.Text.Encoding.UTF8.GetString(input);
+            if(raw.Contains("mcp_servers") || ImageMcpConfig.Marked(raw))
+                throw new Notice("无法解析包含 MCP 设置的 config.toml。已保留原文件，请先检查配置格式。");
+            return "";
         }
         // Only change the two provider-specific TOML tokens. Never translate
         // arbitrary strings in comments, paths, prompts or other tables.
@@ -118,7 +124,7 @@ namespace AIWhale {
         internal static string ArchiveFor(string home,byte[] bytes){
             return IO.Data("config-before-"+Key(home)+"-"+IO.Hash(bytes)+".dpapi");
         }
-        static void Archive(string home,byte[] bytes){
+        internal static void Archive(string home,byte[] bytes){
             var path=ArchiveFor(home,bytes);
             HistoryFile.ValidatePath(path,IO.Root);
             if(!File.Exists(path))IO.Protect(path,bytes);
@@ -174,7 +180,7 @@ namespace AIWhale {
                 return new {mode,hasHome=true,report,firstUse=saved==null,pending,canRestore=pending || saved!=null || mode=="relay"};
             }catch{return new {mode="external",pending=true,canRestore=true,firstUse=false};}
         }
-        internal static NativeHistoryReport Apply(bool relay,bool restore,Action guard,SwitchOperation operation,CancellationToken cancel,bool replaceRoute=false){
+        internal static NativeHistoryReport Apply(bool relay,bool restore,Action guard,SwitchOperation operation,CancellationToken cancel,bool replaceRoute=false,ImageLaunch images=null){
             if(operation==null)operation=new SwitchOperation();
             operation.Report("preflight","正在检查通道、文件占用和可用空间");
             guard();
@@ -196,12 +202,15 @@ namespace AIWhale {
             // config. Recovery may normalize only the exact pre-launch bytes.
             bool recovering=restore && saved!=null && saved.pending && saved.replacing && saved.before==IO.Hash(before);
             bool rebuild=replaceRoute && !restore;
-            var raw=rebuild || recovering?null:IO.Utf8.GetString(before);
-            var plain=rebuild || recovering?Provider.LaunchBase(before):Provider.SharedPlain(raw);
+            var channel=ImageRegistration.Plain(home,before);
+            var raw=rebuild || recovering?null:IO.Utf8.GetString(channel);
+            var plain=rebuild || recovering?Provider.LaunchBase(channel):Provider.SharedPlain(raw);
             var initial=saved??new Record{config=plain,existed=File.Exists(cfg.FileName),homeKey=Key(home)};
             if(restore && raw!=null && saved!=null && (raw==saved.config || raw==Provider.EnableShared(saved.config)))
                 plain=saved.config;
             string desired=relay?Provider.EnableShared(plain):plain;
+            if(relay && images!=null)desired=images.Prepare(home,desired);
+            string imageExe=relay && images!=null?images.Executable:null;
             var next=IO.Utf8.GetBytes(desired);
             var status=NativeHistory.Run(home,target,"status",operation,cancel);
             if(status.pending){
@@ -224,7 +233,7 @@ namespace AIWhale {
             cancel.ThrowIfCancellationRequested();
             if(!before.SequenceEqual(cfg.Read()))throw new Notice("Codex 配置已变化，请重新切换。");
             operation.Report("backup","正在备份并核对原通道配置");
-            if(rebuild && before.Length>0 && !before.SequenceEqual(next))Archive(home,before);
+            if((rebuild || channel!=before || imageExe!=null) && before.Length>0 && !before.SequenceEqual(next))Archive(home,before);
             if(relay)Provider.InstallHelper();
             operation.Plan.Recheck(home,target,cancel);
             guard();
@@ -238,6 +247,7 @@ namespace AIWhale {
             operation.StartedWrite=true;
             bool written=false,synced=false;
             try{
+                ImageRegistration.Begin(home,imageExe);
                 if(rebuild || !before.SequenceEqual(next) || !File.Exists(cfg.FileName))IO.Write(cfg.FileName,next,before);
                 written=true;
                 guard();
@@ -251,6 +261,7 @@ namespace AIWhale {
                 synced=true;
                 operation.Report("verify","正在核对最终通道和恢复状态");
                 check();
+                ImageRegistration.Complete(home,imageExe);
                 if(restore){
                     if(!initial.existed && next.Length==0 && cfg.Read().Length==0)File.Delete(cfg.FileName);
                     File.Delete(FileFor(home));

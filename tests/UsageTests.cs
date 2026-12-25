@@ -10,8 +10,9 @@ using Newtonsoft.Json.Linq;
 
 namespace AIWhale {
     internal sealed partial class MainForm {
-        internal AccountUsage ConfigureUsageFixture(RelayApi fake){
+        internal AccountUsage ConfigureUsageFixture(RelayApi fake,Action<string> copy){
             relayApi=fake;
+            writeDeviceNumber=copy;
             prefs.mode="relay";
             return usage;
         }
@@ -50,7 +51,7 @@ namespace AIWhale {
                 data.groups.Select(g=>g.id).SequenceEqual(new long[]{3,6,25}) && data.groups[1].rate==.35m,
                 "server grants only the three supported tiers and supplies their actual rates");
             string json=IO.Serialize(new {account=RelaySelection.View(data),usage=u.View()});
-            Test(!json.Contains("device_id") && !json.Contains("private@") &&
+            Test(!json.Contains("device_id") && !json.Contains("1029") && !json.Contains("private@") &&
                 !json.Contains(stamp) && json.Contains("2036-04-02T22:07:08.123Z") && json.Contains("2026-12-23T10:30:00.000Z"),
                 "Go nanosecond expiry and success time reach the UI as UTC without private identifiers");
             Test(!u.ShouldRefresh(now.AddSeconds(7),true) && !u.ShouldRefresh(now.AddSeconds(89),false) &&
@@ -147,6 +148,10 @@ namespace AIWhale {
         sealed class FixtureApi:RelayApi {
             internal long tier=6;
             internal int failure,changes,requests;
+            internal int imageWrites,unexpected,revocations;
+            internal bool expectLogout;
+            internal bool offerImages,imageEnabled;
+            internal string imageMode="local";
             internal bool ignore,offline,priceChange,loseReply;
             internal readonly ManualResetEvent held=new ManualResetEvent(false),release=new ManualResetEvent(false);
             internal bool delay;
@@ -161,15 +166,28 @@ namespace AIWhale {
                 if(failure!=0)throw new Notice("fixture rejection",failure);
                 var data=Receipt(tier);
                 if(priceChange)data.groups[0].rate=.99m;
+                if(offerImages)data.image=new ImageCapabilities{
+                    available=true,enabled=imageEnabled,can_submit=imageEnabled,can_poll=false,
+                    group_id=14,group_name="测试图片组",mode=imageMode,billing="balance",
+                    models=new[]{"gpt-image-2","gpt-image-2.5-flare"},
+                    operations=new[]{"generate_image","edit_image","get_image_task"}
+                };
                 return data;
+            }
+            internal override void SetImage(string session,bool enabled){
+                Interlocked.Increment(ref imageWrites);
+                imageEnabled=enabled;
             }
             internal override void Change(string session,long id){
                 changes++;
                 if(!ignore)tier=id;
                 if(loseReply)throw new Notice("connection dropped");
             }
-            internal override void CheckAccess(string session){throw new InvalidOperationException("unexpected token request");}
-            internal override void Revoke(string session){throw new InvalidOperationException("unexpected revocation");}
+            internal override void CheckAccess(string session){unexpected++;throw new InvalidOperationException("unexpected token request");}
+            internal override void Revoke(string session){
+                if(!expectLogout){unexpected++;throw new InvalidOperationException("unexpected revocation");}
+                revocations++;
+            }
         }
         static void UsageWindow(){
             var home=FolderIn(SourceFolder(),"usage");
@@ -179,7 +197,9 @@ namespace AIWhale {
             IO.SaveSession("awdev_"+new string('a',64));
             var api=new FixtureApi();
             var host=new MainForm();
-            var current=host.ConfigureUsageFixture(api);
+            int copies=0;
+            string number=null;
+            var current=host.ConfigureUsageFixture(api,text=>{number=text;copies++;});
             host.ShowInTaskbar=false;
             host.StartPosition=FormStartPosition.Manual;
             host.Location=new System.Drawing.Point(-9000,-9000);
@@ -202,6 +222,72 @@ namespace AIWhale {
                         "native bridge renders only the granted wallet and three tiers");
                     Test(Denied(()=>host.UsageCheckForTest(new Request{action="launch",scope="obsolete"})),
                         "native host rejects an old UI action even with valid credentials");
+                    Test(Denied(()=>host.UsageCheckForTest(new Request{action="copy-device",scope="obsolete"})) &&
+                        Denied(()=>host.UsageCheckForTest(new Request{action="copy-device",scope=current.Scope,value="foreign"})),
+                        "device copy rejects changed scope and does not accept a WebView-provided number");
+                    await click("copy-device");
+                    await WaitForControl(web,ready+" && document.querySelector('#wl-toast').textContent.includes('已复制本机设备号')");
+                    Test(number=="1029" && copies==1 && api.unexpected==0 &&
+                        await web.ExecuteScriptAsync("!document.body.textContent.includes('1029')")=="true",
+                        "only the decimal device ID goes to the isolated clipboard, never the WebView");
+                    const string toggle="document.querySelector('#wl-image-toggle')";
+                    const string dialog="document.querySelector('#wl-dialog').open";
+                    const string imageReady=ready+" && !document.querySelector('#wl-image').hidden && !"+toggle+".disabled";
+                    var originalScope=current.Scope;
+                    var originalSession=IO.HashFile(IO.SessionFile);
+                    string imageConfig=Path.Combine(home,"config.toml");
+                    Func<string> configStamp=()=>File.Exists(imageConfig)?IO.HashFile(imageConfig):null;
+                    var originalConfig=configStamp();
+                    Test(await web.ExecuteScriptAsync("document.querySelector('#wl-image').hidden")=="true",
+                        "legacy device status hides image controls");
+                    api.offerImages=true;
+                    api.imageMode="async";
+                    await click("refresh");
+                    await WaitForControl(web,ready+" && document.querySelector('#wl-image-detail').textContent.includes('升级') && "+toggle+".disabled");
+                    Test(api.imageWrites==0 && current.CanLaunch,"legacy image gateway blocks image activation but preserves chat");
+                    api.imageMode="local";
+                    await click("refresh");
+                    await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='false'");
+                    Test(api.imageWrites==0 && current.Scope!=originalScope &&
+                        await web.ExecuteScriptAsync("document.querySelector('#wl-image-model').options.length===3")=="true",
+                        "native status exposes only auto and the two offered image models without provisioning");
+                    foreach(var action in new[]{"image-enable","image-confirm","image-model","image-disable"})
+                        Test(Denied(()=>host.UsageCheckForTest(new Request{action=action,scope=originalScope})),
+                            "image action rejects an obsolete device scope "+action);
+                    await click("image-toggle");
+                    await WaitForControl(web,dialog+" && document.querySelector('#wl-detail').textContent.includes('测试图片组')"+
+                        " && document.querySelector('#wl-detail').textContent.includes('无法找回')");
+                    await click("stay");
+                    await WaitForControl(web,"!"+dialog);
+                    Test(!api.imageEnabled && api.imageWrites==0 &&
+                        ImagePreference.Read(current.Data,IO.ReadSession(),home)==null,
+                        "cancelling image consent leaves the device and local preference unchanged");
+                    await click("image-toggle");
+                    await WaitForControl(web,dialog);
+                    await click("accept");
+                    await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='true'");
+                    var preference=ImagePreference.Read(current.Data,IO.ReadSession(),home);
+                    Test(api.imageEnabled && api.imageWrites==1 && preference!=null && preference.model=="" &&
+                        current.Data.image.enabled && !ImageRegistration.Applied(home,preference),
+                        "enable passes the native bridge once and saves auto without activating before launch");
+                    await web.ExecuteScriptAsync("(()=>{const s=document.querySelector('#wl-image-model');"+
+                        "s.value='gpt-image-2.5-flare';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+                    await WaitForControl(web,imageReady+" && document.querySelector('#wl-image-model').value==='gpt-image-2.5-flare'");
+                    preference=ImagePreference.Read(current.Data,IO.ReadSession(),home);
+                    Test(api.imageWrites==1 && preference!=null && preference.model=="gpt-image-2.5-flare",
+                        "model selection persists in the encrypted native preference without another enable");
+                    await click("image-toggle");
+                    await WaitForControl(web,dialog);
+                    await click("accept");
+                    await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='false'");
+                    Test(api.imageWrites==2 && !api.imageEnabled && !current.Data.image.enabled &&
+                        ImagePreference.Read(current.Data,IO.ReadSession(),home)==null &&
+                        IO.HashFile(IO.SessionFile)==originalSession && api.unexpected==0 && api.changes==0 &&
+                        current.CanLaunch && current.Data.group_id==6 && configStamp()==originalConfig,
+                        "disable clears only images and leaves chat credentials, tier and Codex config untouched");
+                    api.offerImages=false;
+                    await click("refresh");
+                    await WaitForControl(web,ready+" && document.querySelector('#wl-image').hidden");
                     var previousScope=current.Scope;
                     api.priceChange=true;
                     await choose();
@@ -232,6 +318,8 @@ namespace AIWhale {
                     api.offline=true;
                     await click("refresh");
                     await WaitForControl(web,"document.querySelector('#wl-usage-status').dataset.state==='offline'");
+                    Test(Denied(()=>host.UsageCheckForTest(new Request{action="copy-device",scope=current.Scope})),
+                        "an offline cached device cannot be copied");
                     Test(current.Updated==last && File.Exists(IO.SessionFile) &&
                         await web.ExecuteScriptAsync("document.querySelector('#wl-primary').disabled && document.querySelector('#wl-money').textContent==='$17.80'")=="true",
                         "native offline state keeps prior receipt and disables launch");
@@ -245,6 +333,9 @@ namespace AIWhale {
                     if(!api.held.WaitOne(0))throw new Exception("missing delayed poll");
                     await click("direct");
                     await WaitForControl(web,"document.querySelector('#wl-direct').dataset.active==='true' && !document.querySelector('#wl-relay').disabled");
+                    Test(Denied(()=>host.UsageCheckForTest(new Request{action="copy-device",scope=current.Scope})) &&
+                        await web.ExecuteScriptAsync("document.querySelector('#wl-copy-device').hidden")=="true" && copies==1,
+                        "official mode hides the device number action and rejects forged clicks");
                     var reads=api.requests;
                     await host.UsagePollForTest(true);
                     Test(current.Data==null && api.requests==reads,"official mode stays responsive and never polls device usage");
@@ -266,6 +357,32 @@ namespace AIWhale {
                     await host.UsagePollForTest(true);
                     Test(api.requests==count && current.Unreadable && File.Exists(IO.SessionFile),
                         "damaged local fixture never contacts the website or deletes the unreadable credential");
+                    api.failure=0;
+                    api.expectLogout=true;
+                    api.offerImages=true;
+                    api.imageEnabled=true;
+                    var paired="awdev_"+new string('c',64);
+                    IO.SaveSession(paired);
+                    await host.UsagePollForTest(true);
+                    Test(current.Ready && ImageAccount.Enabled(current.Data),
+                        "freshly paired test session reloads the device before logout");
+                    await WaitForControl(web,imageReady+" && !document.querySelector('#wl-image-choose').hidden");
+                    var finalUser=current.Data;
+                    await click("image-choose");
+                    await WaitForControl(web,dialog+" && document.querySelector('#wl-detail').textContent.includes('沿用')");
+                    await click("accept");
+                    await WaitForControl(web,imageReady+" && document.querySelector('#wl-image-choose').hidden");
+                    Test(api.imageWrites==2 && ImagePreference.Read(finalUser,paired,home)!=null,
+                        "an authorized device can confirm local storage without rotating the remote key");
+                    using(var image=ImageMcp.Prepare(home,""))image.Bind(finalUser.device_id,finalUser.image.group_id,paired,null);
+                    await click("logout");
+                    await WaitForControl(web,dialog);
+                    await click("accept");
+                    await WaitForControl(web,"document.querySelector('#wl-image').hidden && !document.querySelector('#wl-relay').disabled");
+                    Test(api.revocations==1 && !File.Exists(IO.SessionFile) &&
+                        ImagePreference.Read(finalUser,paired,home)==null &&
+                        IO.Utf8.GetString(IO.Unprotect(IO.Data("image-access.dpapi")))=="{}",
+                        "confirmed logout clears the image grant and opt-in along with the device session");
                 }catch(Exception ex){fault=ex;}
                 finally{api.release.Set();host.Close();}
             };

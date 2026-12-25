@@ -26,6 +26,30 @@ namespace AIWhale {
         }
         internal static void VerifyInstalledUpdate(Action<bool,string> test,Func<Action,bool> denied){
             string root=Directory.CreateDirectory(IO.Data("installed-update")).FullName;
+            bool testBeta=Build.Version.Contains("-beta.");
+            string checkDir=Path.Combine(root,"独立安装目录"),nextDir=checkDir+"-2";
+            var checkInfo=Sample(checkDir,Build.Version,testBeta);
+            test(CheckPackageDirectory(checkDir,testBeta,null,null,false)==checkDir && !Directory.Exists(checkDir),
+                "setup validates an empty location without creating it");
+            SampleFiles(checkDir,PackageVersion(Build.Version,testBeta).ToString(3),1);
+            test(CheckPackageDirectory(checkDir,testBeta,checkInfo,null,false)==checkDir &&
+                CheckPackageDirectory(checkDir,testBeta,checkInfo,null,true)==checkDir,
+                "same-channel in-place setup and matching uninstall");
+            test(denied(()=>CheckPackageDirectory(nextDir,testBeta,checkInfo,null,false)) &&
+                denied(()=>CheckPackageDirectory(checkDir,testBeta,null,null,false)) &&
+                denied(()=>CheckPackageDirectory(checkDir,testBeta,null,null,true)),
+                "no registration takeover, unregistered overwrite or orphan uninstall");
+            foreach(string collision in new[]{checkDir,Path.Combine(checkDir,"child"),root})
+                test(denied(()=>CheckPackageDirectory(checkDir,testBeta,checkInfo,Sample(collision,"0.1.2",!testBeta),false)),
+                    "other channel same or nested location rejected");
+            test(CheckPackageDirectory(checkDir,testBeta,checkInfo,Sample(nextDir,"0.1.2",!testBeta),false)==checkDir,
+                "sibling with a common name prefix remains independent");
+            test(denied(()=>CheckPackageDirectory(checkDir,testBeta,Sample(checkDir,"90.0.0"+(testBeta?"-beta.1":""),testBeta),null,false)) &&
+                denied(()=>CheckPackageDirectory(checkDir,testBeta,Sample(checkDir,"0.1.0",testBeta),null,true)),
+                "newer copy and stale uninstaller protected");
+            File.WriteAllText(Path.Combine(checkDir,"portable.txt"),"portable");
+            test(denied(()=>CheckPackageDirectory(checkDir,testBeta,checkInfo,null,false)),
+                "setup never replaces a portable installation");
             var current=Directory.CreateDirectory(Path.Combine(root,"测试版")).FullName;
             var initial=Path.Combine(root,"正式版 默认目录");
             var custom=Path.Combine(root,"正式版 自定义目录");

@@ -147,6 +147,7 @@ namespace AIWhale {
             string id=SelectedId;
             var expected=choice!=null?historyLogin:identities.ExpectedFor(id);
             RelaySelection device=choice!=null?historyDevice:null;
+            using(var images=new ImageLaunch())
             using(var stop=new System.Threading.CancellationTokenSource()){
                 var sink=new Progress<SwitchStep>(step=>{
                     if(IsDisposed || historyTask!=stop || stop.IsCancellationRequested || officialLogin!=null)return;
@@ -181,6 +182,7 @@ namespace AIWhale {
                             if(choice==null)device=new RelaySelection(account,accountStamp);
                             if(device==null)throw new Notice("请重新选择要打开的对话。");
                             await CheckRelay(device,true);
+                            if(ImageAccount.Enabled(account))images.Select(account,SessionFor(accountStamp));
                         }else if(expected!=null){
                             if(home!=signedHome)throw new Notice("数据目录已变化，请重新核对登录。");
                             op.Report("preflight","正在核对待选账号和工作区");
@@ -192,7 +194,7 @@ namespace AIWhale {
                     }
                     stop.Token.ThrowIfCancellationRequested();
                     historyOwner=home;
-                    nativeReport=await Task.Run(()=>SharedConfig.Apply(relay,restore,guard,op,stop.Token,replaceRoute));
+                    nativeReport=await Task.Run(()=>SharedConfig.Apply(relay,restore,guard,op,stop.Token,replaceRoute,images));
                     provider=Provider.LegacyState();
                     string message;
                     bool partial=false;
@@ -260,15 +262,27 @@ namespace AIWhale {
                             checkApplied();
                             op.BeginWrite(stop.Token);
                             op.Report("launch","正在通过"+route+"通道打开 Codex");
+                            if(relay && images.Executable!=null){
+                                var current=account;
+                                await Task.Run(()=>images.Activate(home,current));
+                                device.CheckSession(SessionStamp());
+                                checkApplied();
+                            }
                             await Task.Run(()=>target.Start(home,choice==null?null:choice.id));
                             message="已通过"+route+"通道启动 Codex。";
                         }else message="已应用"+route+"通道，直接打开 Codex 也会使用它。";
+                        if(relay && action!="launch" && images.Executable!=null){
+                            var current=account;
+                            await Task.Run(()=>images.Activate(home,current));
+                        }
                     }
+                    if(!String.IsNullOrEmpty(images.Warning)){message+=images.Warning;partial=true;}
                     if(nativeReport.missing>0)message+="部分记录缺少本地文件，详见「对话与项目」。";
                     else if(nativeReport.encrypted)message+="部分加密上下文可能需要切回原账号续聊。";
                     switching=op.Result(partial?"partial":"done",message);
                     Tip(message);
                 }catch(Exception error){
+                    images.Abort();
                     bool cancelled=error is OperationCanceledException;
                     if(!relay && op.Applied && signedHome==null)ResetOfficial("实际登录未确认，请重新核对。");
                     var notice=error as Notice;
@@ -390,6 +404,7 @@ namespace AIWhale {
                 }
                 RequireRelayAction(r);
                 switch(r.action){
+                    case "copy-device":CopyDeviceNumber();return;
                     case "devices":case "limits":case "recharge":
                         if(prefs.mode!="relay")return;
                         StoreApp.OpenURL(Net.Site+(r.action=="devices"?"/launcher":r.action=="limits"?"/keys":"/purchase"));
@@ -397,6 +412,10 @@ namespace AIWhale {
                     case "mode":
                         historyResult=null;historyChoices=null;
                         if(r.value!="relay" && r.value!="direct")return;
+                        if(prefs.mode!="direct" && r.value=="direct"){
+                            var imageMessage=await Task.Run(()=>ImageRegistration.Stop());
+                            if(imageMessage!="")Tip(imageMessage);
+                        }
                         if(prefs.mode!=r.value)usage.Reset();
                         prefs.mode=r.value;prefs.Save();
                         if(prefs.mode=="relay"){ResetOfficial();StartUsageRefresh();}
@@ -420,6 +439,8 @@ namespace AIWhale {
                         if(prefs.mode=="relay")await Login(r.action=="login-browser");
                         break;
                     case "logout":await LogoutRelay();break;
+                    case "image-enable":case "image-confirm":case "image-model":case "image-disable":
+                        await ChangeImage(r);break;
                     case "group":
                         long gid;
                         if(!long.TryParse(r.value,out gid))throw new Notice("请重新选择可用分组。");

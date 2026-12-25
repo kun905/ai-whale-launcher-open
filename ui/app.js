@@ -2,7 +2,8 @@
 'use strict'
 const $ = id => document.getElementById('wl-'+id)
 const bridge = window.chrome.webview
-const scopedActions=new Set(['group','logout','recharge','launch','history-list','history-open','history-now','history-import'])
+const scopedActions=new Set(['group','logout','recharge','copy-device','launch','history-list','history-open','history-now','history-import',
+  'image-enable','image-confirm','image-disable','image-model'])
 const post = (action,value='')=>{
   const message={action,value:String(value)}
   if(scopedActions.has(action)&&state?.mode==='relay'&&state.usage?.scope)message.scope=state.usage.scope
@@ -38,6 +39,8 @@ function confirmAction(title,text,action,fn,needsFreshUsage=false){
 function dismissConfirmation(){
   if($('dialog').open)$('dialog').close()
   delete $('dialog').dataset.market
+  delete $('dialog').dataset.image
+  imageConsent=null
   bind('accept',null)
   label('question','');label('detail','')
 }
@@ -771,6 +774,7 @@ bind('home-update',startUpdate)
 bind('stop-update',stopUpdate)
 updateDialog.addEventListener('cancel',e=>{e.preventDefault();stopUpdate()})
 bind('refresh',()=>post('refresh'));bind('devices',()=>post('devices'));bind('limits',()=>post('limits'))
+bind('copy-device',()=>post('copy-device'))
 bind('recharge',()=>confirmAction('前往安全收银台？','请确认浏览器当前登录的是 '+(state.account.email||state.account.name||'同一个站内账号')+'。付款后返回启动器，将自动刷新余额。','打开收银台',()=>post('recharge'),true))
 const logout=()=>confirmAction('撤销本机授权？','当前电脑将无法再发起新的 AI Whale 请求。已开始的请求仍会结算，其他设备不受影响。','撤销并退出',()=>post('logout'))
 bind('logout',logout);bind('forget',logout)
@@ -952,9 +956,127 @@ function usageHint(s){
   }
   return '请刷新账户并核对本机分组'
 }
+const imageNames=new Map([
+  ['','自动选择'],['gpt-image-2','GPT Image 2'],
+  ['gpt-image-2.5-sunburst','GPT Image 2.5 Sunburst'],['gpt-image-2.5-flare','GPT Image 2.5 Flare']
+])
+const imageOffer=s=>s.mode==='relay'&&s.account&&!needsLogin(s)&&typeof s.usage?.scope==='string'&&s.usage.scope?s.image:null
+const imageModels=i=>[...new Set((Array.isArray(i.models)?i.models:[]).filter(m=>m&&imageNames.has(m)))]
+const imageConflict=i=>i.personalSkill&&!i.reviewed
+const localImageNotice='从启动器打开 Codex 时，独立助手会在后台等待结果，原图直存本机。关闭生图或切回官方后，助手不再接新任务，已发出的请求仍会将结果保存到原目录。重启电脑后，需从启动器再次打开 Codex 才能接新任务。\n若断网或关机，可能已扣费却无法找回图片。请先核对用量，避免重复提交。'
+const imageDialogKey=s=>JSON.stringify([s.usage?.scope,s.busy,s.shared?.pending,imageOffer(s)])
+const imageReady=s=>!!imageOffer(s)&&!s.busy&&freshUsage(s)
+const imageSelectable=s=>imageReady(s)&&!s.shared?.pending&&s.image.available&&imageModels(s.image).length>0
+let imageDraft=null,imageConsent=null
+function imageConfirm(title,detail,accept,fn){
+  const key=imageDialogKey(state)
+  $('dialog').dataset.image='true'
+  confirmAction(title,detail,accept,()=>{
+    if(imageReady(state)&&key===imageDialogKey(state))fn()
+  },true)
+  imageConsent=key
+}
+function confirmImageChannel(model){
+  if(model&&!imageModels(state.image).includes(model))return
+  imageConfirm('使用 AI Whale 生图？','已检测到个人生图 Skill。AI Whale 将使用本机图片密钥，按图片分组从共享余额扣费。原 Skill 会保留，请勿为同一张图重复调用。'+(state.image.enabled?'\n'+localImageNotice:''),'使用 AI Whale',()=>post('image-confirm',model))
+}
+function confirmLocalImage(model){
+  const i=state.image
+  if(model&&!imageModels(i).includes(model))return
+  const group=i.groupName?'「'+i.groupName+'」':''
+  const key=i.enabled?'沿用本机已有的图片密钥。':'首次开启会为本机创建独立图片密钥。'
+  imageConfirm(i.enabled?'确认本机直存？':'开启本机 AI 生图？',key+'生图按图片分组'+group+'计费，与对话共用账号余额。下次启动 Codex 后使用「'+imageNames.get(model)+'」。\n'+localImageNotice,
+    imageConflict(i)?'下一步':i.enabled?'确认直存':'开启生图',()=>imageConflict(i)?confirmImageChannel(model):post('image-enable',model))
+}
+bind('image-choose',()=>{
+  const i=state.image
+  if(!imageSelectable(state)||!i.enabled)return
+  if(imageConflict(i))confirmImageChannel($('image-model').value)
+  else if(i.needsConsent)confirmLocalImage($('image-model').value)
+})
+bind('image-toggle',()=>{
+  if(!imageReady(state))return
+  const i=state.image
+  if(i.enabled){
+    imageConfirm('关闭本机生图？','后台助手将停止接收新任务。已发出的请求仍可能计费，结果会保存到原目录。请保持联网，等待图片保存完成。对话和已保存的原图不受影响。','关闭生图',()=>post('image-disable'))
+    return
+  }
+  if(!imageSelectable(state))return
+  confirmLocalImage($('image-model').value)
+})
+$('image-model').onchange=()=>{
+  const i=state.image,model=$('image-model').value
+  if(!imageSelectable(state)||model&&!imageModels(i).includes(model))return
+  if(!i.enabled||imageConflict(i)||i.needsConsent){
+    imageDraft={key:imageDialogKey(state),model}
+    drawImage(state)
+    if(i.enabled)$('image-choose').focus()
+    return
+  }
+  // Keep the confirmed selection visible until the native host accepts the change.
+  $('image-model').value=i.model||''
+  if(model!==(i.model||''))post('image-model',model)
+}
+function drawImage(s){
+  const i=imageOffer(s),section=$('image'),toggle=$('image-toggle'),select=$('image-model')
+  section.hidden=!i
+  if(!i){
+    imageDraft=null
+    select.replaceChildren()
+    toggle.setAttribute('aria-checked','false')
+    label('image-status','');label('image-detail','')
+    section.removeAttribute('title')
+    select.removeAttribute('title')
+    toggle.removeAttribute('title')
+    return
+  }
+  const models=imageModels(i),enabled=!!i.enabled,review=enabled&&i.available&&(imageConflict(i)||i.needsConsent)
+  const canChoose=imageSelectable(s)
+  if(imageDraft&&imageDraft.key!==imageDialogKey(s))imageDraft=null
+  const selected=imageDraft?.model??i.model??''
+  const options=['',...models]
+  const invalid=!!selected&&!models.includes(selected)
+  if(invalid)options.push(selected)
+  if(options.length!==select.length||options.some((model,n)=>
+    select.options[n].value!==model||select.options[n].disabled!==(invalid&&model===selected))){
+    select.replaceChildren()
+    for(const model of options){
+      const unavailable=model&&!models.includes(model)
+      const option=child(select,'option','',unavailable?'原模型不可用':imageNames.get(model))
+      option.value=model
+      option.disabled=!!unavailable
+    }
+  }
+  select.value=selected
+  select.title=(select.selectedOptions[0]?.textContent||'生图模型')+' · 更换模型后下次启动生效'
+  select.disabled=!canChoose
+  select.hidden=!!review&&!invalid
+  label('image-choose',imageConflict(i)?'选择通道':'确认直存')
+  hide('image-choose',!review||invalid)
+  $('image-choose').disabled=!review||!canChoose||invalid
+  toggle.disabled=enabled?!imageReady(s):!canChoose||invalid
+  toggle.setAttribute('aria-checked',String(enabled))
+  toggle.title=enabled?'关闭本机 AI 生图':'开启本机 AI 生图'
+  section.dataset.enabled=String(enabled)
+  let issue=i.issue
+  if(!issue){
+    if(enabled&&i.canReadLocal&&!i.available&&!invalid&&!review)issue='仅可查询本机任务'
+    else if(!i.available||!models.length)issue='图片分组暂不可用'
+    else if(invalid)issue='请选择可用的模型'
+    else if(review)issue='检测到个人生图 Skill'
+    else if(enabled&&!i.canSubmit)issue=i.canReadLocal?'仅可查询本机任务':'暂不能提交图片'
+  }
+  const status=!freshUsage(s)?'待刷新':review?'待确认':issue?'受限':!enabled?'未开启':i.applied?'已启用':'下次启动生效'
+  const detail=issue||'原图存本机，共用余额'
+  section.dataset.issue=String(!!issue)
+  section.title=[status,detail,i.groupName].filter(Boolean).join(' · ')+(i.available?'\n'+localImageNotice:'')
+  label('image-status',status);label('image-detail',detail)
+}
 function drawWallet(s){
   const a=s.mode==='relay'&&!needsLogin(s)?s.account:null
   hide('wallet',!a);hide('pricing',!a)
+  hide('copy-device',!a||!!s.code||typeof s.usage?.scope!=='string'||!s.usage.scope)
+  $('copy-device').disabled=!!s.busy||!freshUsage(s)
   // Clear private text and previous buttons even when the launch screen is hidden.
   if(!a){
     for(const id of ['user','email','money','spent','expires','usage-status']){
@@ -973,7 +1095,7 @@ function drawWallet(s){
   label('usage-status',caption+when)
   $('usage-status').dataset.state=status
   $('usage-status').title=[s.usage?.issue,updated?'上次更新 '+localTime(s.usage.updatedAt,true)+'（本地时间）':''].filter(Boolean).join(' · ')
-  label('expires',expires?'本机授权至 '+expires:'授权到期时间暂不可用')
+  label('expires',expires?'授权至 '+expires:'授权到期时间暂不可用')
   $('expires').title=$('expires').textContent+'（本地时间）'
   label('balance-label',current?'账号共享余额':'上次共享余额')
   label('spent-label',current?'账号今日消费':'账号日消费')
@@ -1187,6 +1309,7 @@ function draw(){
   drawSwitchResult(s)
   drawUpdate(s)
   drawWallet(s)
+  drawImage(s)
   if(!relay||!s.code)label('code','')
   if($('main').hidden)return
   showIndicator(pages.find(name=>!$(name).hidden))
@@ -1241,6 +1364,7 @@ bridge.addEventListener('message',e=>{
     }
     if(markets&&activeProgram(state)?.key!==activeProgram(data)?.key)drawMarkets(null)
     if($('dialog').open&&$('dialog').dataset.requiresUsage==='true'&&!freshUsage(data))dismissConfirmation()
+    if($('dialog').open&&imageConsent&&imageConsent!==imageDialogKey(data))dismissConfirmation()
     if(state && ((!state.version&&data.version) || (state.channel!==data.channel&&data.version))){
       showInstaller=false;page('launch')
     }

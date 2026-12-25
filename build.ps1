@@ -1,7 +1,9 @@
 [CmdletBinding()]
-param([string]$Cache="$env:LOCALAPPDATA/AIWhaleBuild",[switch]$Sign,[switch]$TestOnly,[switch]$PortableOnly,[switch]$LocalBeta)
+param([string]$Cache="$env:LOCALAPPDATA/AIWhaleBuild",[switch]$Sign,[switch]$TestOnly,[switch]$PortableOnly,[switch]$LocalBeta,[switch]$Candidate)
+if($Candidate -and ($LocalBeta -or $PortableOnly -or $TestOnly)){throw 'Use -Candidate alone or with -Sign.'}
 if($PortableOnly -and ($Sign -or $TestOnly)){throw 'Use -PortableOnly by itself.'}
-if($LocalBeta -and ($Sign -or $TestOnly -or $PortableOnly)){throw 'Use -LocalBeta by itself.'}
+if($LocalBeta -and ($TestOnly -or $PortableOnly)){throw 'Use -LocalBeta alone or with -Sign.'}
+if($TestOnly -and $Sign){throw 'A test-only build has no release manifest to sign.'}
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 Set-Location $PSScriptRoot
@@ -14,7 +16,9 @@ $version=[regex]::Match($buildInfo,'Version="(\d+\.\d+\.\d+(?:-beta\.\d+)?)"').G
 $numeric=[regex]::Match($buildInfo,'Numeric="(\d+\.\d+\.\d+\.\d+)"').Groups[1].Value
 if(!$numeric){throw 'Missing numeric file version'}
 if(!$version){throw 'version missing'}
-if($LocalBeta -and !$version.Contains('-beta.')){throw '-LocalBeta requires a beta build.'}
+$isBeta=$version.Contains('-beta.')
+if($LocalBeta -and !$isBeta){throw '-LocalBeta requires a beta build.'}
+if($Candidate -and $isBeta){throw 'Use -LocalBeta to build beta versions.'}
 foreach($dir in @('build','build/app','dist',$Cache)){[IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($dir,$PSScriptRoot))|Out-Null}
 function Get-PinnedPackage([string]$Name,[string]$Archive,[string[]]$Urls,[string]$Hash){
     $file=Join-Path $Cache $Archive
@@ -79,18 +83,36 @@ $main+=@('src\NativeHistory.cs','src\SharedAuth.cs','src\SharedConfig.cs')
 $main+=@('src\SwitchOperation.cs','src\SwitchProcesses.cs','src\SwitchPreflight.cs')
 $nativeRoot=Join-Path $PSScriptRoot 'native'
 $nativeExe=Join-Path $nativeRoot 'target/release/WhaleHistory.exe'
+$imageExe=Join-Path $nativeRoot 'target/release/WhaleImageMcp.exe'
 & cargo build --manifest-path "$nativeRoot/Cargo.toml" --release --locked --target-dir "$nativeRoot/target"
-if($LASTEXITCODE){throw 'Codex++ history build failed'}
+if($LASTEXITCODE){throw 'Native helper build failed'}
+if($Sign){
+    # Verify both native helpers with the same linker and release profile that
+    # produced the embedded binaries. Do not open any real Codex history.
+    & cargo test --manifest-path "$nativeRoot/Cargo.toml" --release --locked --target-dir "$nativeRoot/target" -- --test-threads=2
+    if($LASTEXITCODE){throw 'Native release checks failed before signing.'}
+}
 Copy-Item -LiteralPath "$nativeRoot/THIRD_PARTY_NOTICES.txt" -Destination "$bin/licenses/CodexPlusNative.txt" -Force
 if(!(Test-Path -LiteralPath $nativeExe)){throw 'Missing native/target/release/WhaleHistory.exe. Run cargo build --release in native first.'}
 $main+=@("/resource:$nativeExe,history")
+if(!(Test-Path -LiteralPath $imageExe)){throw 'Missing native image MCP helper'}
+$main+=@("/resource:$imageExe,imageMcp",'src\ImageMcp.cs','src\ImageMcpConfig.cs')
+$main+=@('src\ImageAccount.cs','src\ImageRegistration.cs','src\ImageLaunch.cs','src\ImageActions.cs')
 & $csc /target:winexe /out:build\app\AIWhaleLauncher.exe @common @main
 if($LASTEXITCODE){throw 'Launcher build failed'}
 if(Test-Path tests\Suite.cs){
-    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main src\PortableUpdate.cs tests\PortableUpdateTests.cs tests\InstalledUpdateTests.cs tests\UpdateTests.cs tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs tests\TimelineTests.cs tests\LegacyImportTests.cs tests\SharedHistoryTests.cs tests\SharedAuthTests.cs tests\DiagnosticTests.cs tests\PreflightTests.cs tests\SwitchTests.cs tests\InstallationTests.cs tests\LaunchTests.cs tests\UsageTests.cs tests\PreviewTests.cs tests\ExportTests.cs tests\ReportTests.cs tests\MarketPageTests.cs tests\MarketSafetyTests.cs
+    $main+=@('tests\ImageAccountTests.cs','tests\ImageRegistrationTests.cs')
+    & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main src\PortableUpdate.cs tests\PortableUpdateTests.cs tests\InstalledUpdateTests.cs tests\UpdateTests.cs tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs tests\TimelineTests.cs tests\LegacyImportTests.cs tests\SharedHistoryTests.cs tests\SharedAuthTests.cs tests\DiagnosticTests.cs tests\PreflightTests.cs tests\SwitchTests.cs tests\InstallationTests.cs tests\LaunchTests.cs tests\UsageTests.cs tests\PreviewTests.cs tests\ExportTests.cs tests\ReportTests.cs tests\MarketPageTests.cs tests\MarketSafetyTests.cs tests\ImageMcpTests.cs tests\ImageMcpConfigTests.cs
     if($LASTEXITCODE){throw 'Test build failed'}
     & "$bin/Suite.exe"
     if($LASTEXITCODE){throw 'Test failed'}
+    if($Sign){
+        & "$bin/Suite.exe" update
+        if($LASTEXITCODE){throw 'Update and installer checks failed before signing.'}
+        & "$PSScriptRoot/tests/m76/InstallerPolicy.ps1"
+    }
+} elseif($Sign){
+    throw 'A signed build requires tests/Suite.cs to verify this build.'
 }
 if($TestOnly){return}
 function New-WhalePortablePackage([string]$Destination) {
@@ -100,33 +122,59 @@ function New-WhalePortablePackage([string]$Destination) {
     $exact=@($files|ForEach-Object{Join-Path $bin $_})
     Compress-Archive -LiteralPath $exact -DestinationPath $Destination -Force
 }
-if($PortableOnly -or $LocalBeta){
-    $output=New-Item -ItemType Directory -Path "dist/v$version" -Force
-    $zip=Join-Path $output "AI-Whale-Launcher-$version-windows-x64-portable.zip"
+# Derive the output channel from the compiled version even when -LocalBeta
+# was omitted. NSIS and all manifest operations must use the same directory.
+$output=Join-Path $PSScriptRoot 'dist'
+if($isBeta -or $PortableOnly -or $Candidate){
+    $output=Join-Path $output "v$version"
+    [IO.Directory]::CreateDirectory($output)|Out-Null
+    if((Get-Item -LiteralPath $output -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){
+        throw 'The versioned output directory must not be a link.'
+    }
+}
+$prefix="AI-Whale-Launcher-$version-windows-x64"
+$setup="$prefix-setup.exe"
+$portable="$prefix-portable.zip"
+$setupFile=Join-Path $output $setup
+$zip=Join-Path $output $portable
+$manifestPath=Join-Path $output 'manifest.json'
+$signaturePath=Join-Path $output 'manifest.sig'
+$sumsPath=Join-Path $output 'SHA256SUMS.txt'
+
+# Invalidate the prior release metadata before replacing either package,
+# including when only the portable archive is rebuilt.
+foreach($file in @($signaturePath,$manifestPath,$sumsPath)){
+    if(Test-Path -LiteralPath $file -PathType Leaf){Remove-Item -LiteralPath $file -Force}
+}
+if($PortableOnly){
     New-WhalePortablePackage $zip
     Get-FileHash -LiteralPath $zip
-    if($PortableOnly){return}
+    return
 }
 $mirrors=@('master.dl.sourceforge.net','netix.dl.sourceforge.net','downloads.sourceforge.net')
 $urls=@($mirrors | ForEach-Object {"https://$_/project/nsis/NSIS%203/3.11/nsis-3.11.zip"})
 Get-PinnedPackage nsis-3.11 nsis.zip $urls C7D27F780DDB6CFFB4730138CD1591E841F4B7EDB155856901CDF5F214394FA1
 $defines=@("/DVERSION=$version","/DNUMERIC=$numeric")
-if($version.Contains('-beta.')){$defines+='/DWH_BETA'}
-if($LocalBeta){$defines+='/DWH_LOCAL_BETA'}
-& "$Cache/nsis-3.11/makensis.exe" /V2 /INPUTCHARSET UTF8 @defines packaging/installer.nsi
+if($isBeta){$defines+=@('/DWH_BETA','/DWH_LOCAL_BETA')}
+if($Candidate){$defines+='/DWH_CANDIDATE'}
+& "$Cache/nsis-3.11/makensis.exe" /V2 /WX /INPUTCHARSET UTF8 @defines packaging/installer.nsi
 if($LASTEXITCODE){throw 'Installer build failed'}
-if($LocalBeta){
-    Get-FileHash -LiteralPath (Join-Path $output "AI-Whale-Launcher-$version-windows-x64-setup.exe")
-    return
-}
-$prefix="AI-Whale-Launcher-$version-windows-x64"
-$setup="$prefix-setup.exe"
-$portable="$prefix-portable.zip"
-New-WhalePortablePackage "dist/$portable"
-$h1=(Get-FileHash "dist/$setup").Hash.ToLower()
-$h2=(Get-FileHash "dist/$portable").Hash.ToLower()
+New-WhalePortablePackage $zip
+$h1=(Get-FileHash -LiteralPath $setupFile -Algorithm SHA256).Hash.ToLowerInvariant()
+$h2=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifest=[ordered]@{tag="v$version";setup=$h1;portable=$h2}|ConvertTo-Json -Compress
-[IO.File]::WriteAllText("$PSScriptRoot/dist/manifest.json",$manifest,$utf8)
-@("$h1  $setup","$h2  $portable") | Set-Content -Encoding ascii -LiteralPath "dist/SHA256SUMS.txt"
-if($Sign){& "$PSScriptRoot/tools/Sign.ps1" -Manifest "$PSScriptRoot/dist/manifest.json"}
-Get-ChildItem dist | Select-Object Name,Length
+[IO.File]::WriteAllText($manifestPath,$manifest,$utf8)
+@("$h1  $setup","$h2  $portable") | Set-Content -Encoding ascii -LiteralPath $sumsPath
+$artifacts=@($setupFile,$zip,$manifestPath,$sumsPath)
+if($Sign){
+    try {
+        & "$PSScriptRoot/tools/Sign.ps1" -Manifest $manifestPath
+        & "$bin/Suite.exe" verify $output
+        if($LASTEXITCODE){throw 'Signed manifest or release package verification failed.'}
+        $artifacts+=$signaturePath
+    } catch {
+        if(Test-Path -LiteralPath $signaturePath -PathType Leaf){Remove-Item -LiteralPath $signaturePath -Force}
+        throw
+    }
+}
+Get-Item -LiteralPath $artifacts | Select-Object Name,Length

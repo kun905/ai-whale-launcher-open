@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -8,7 +9,19 @@ namespace AIWhale {
     internal class RelayApi {
         sealed class GroupReceipt {public bool changed {get;set;}}
         sealed class RevokeReceipt {public bool revoked {get;set;}}
-        internal virtual Account Status(string session){return Net.Call<Account>("status",null,session);}
+        internal virtual Account Status(string session){
+            return ImageAccount.ReadStatus(Net.Call<Dictionary<string,object>>("status",null,session));
+        }
+        internal virtual void SetImage(string session,bool enabled){
+            var receipt=Net.Call<Dictionary<string,object>>("image",new {enabled},session);
+            CheckImageReceipt(receipt,enabled);
+        }
+        internal static void CheckImageReceipt(Dictionary<string,object> receipt,bool expected){
+            object raw;
+            // Do not let the serializer convert a string or number to a boolean.
+            bool? confirmed=receipt!=null && receipt.TryGetValue("enabled",out raw)?(raw as bool?):null;
+            if(confirmed!=expected)throw new Notice("未能确认生图开关状态，请刷新账户核对。",502);
+        }
         internal virtual void Change(string session,long id){
             if(!Net.Call<GroupReceipt>("group",new {group_id=id},session).changed)
                 throw new Notice("未能确认本机换组，请刷新核对。",502);
@@ -23,6 +36,7 @@ namespace AIWhale {
     internal sealed partial class MainForm {
         readonly AccountUsage usage=new AccountUsage();
         RelayApi relayApi=new RelayApi();
+        Action<string> writeDeviceNumber=System.Windows.Forms.Clipboard.SetText;
         Account account {get{return usage.Data;}}
         string accountStamp {get{return usage.Stamp;}}
         static string SessionStamp(){
@@ -47,7 +61,11 @@ namespace AIWhale {
             int status=notice==null?502:notice.Status;
             var stamp=SessionStamp();
             if(!usage.Fail(ticket,stamp,status,DateTimeOffset.UtcNow,changingGroup))return ChangedSession();
-            if(status==401 && stamp!=null && stamp==SessionStamp())File.Delete(IO.SessionFile);
+            if(status==401 && stamp!=null && stamp==SessionStamp()){
+                File.Delete(IO.SessionFile);
+                ImageRegistration.Stop();
+                ImagePreference.Clear();
+            }
             return new Notice(usage.Issue,status);
         }
         async Task Fetch(long? switchTo=null){
@@ -113,7 +131,9 @@ namespace AIWhale {
             if(!usage.Owns(ticket,SessionStamp()))throw ChangedSession();
             usage.Reset();
             File.Delete(IO.SessionFile);
-            Tip("本机授权已撤销。");
+            string note=await Task.Run(()=>ImageRegistration.Stop());
+            ImagePreference.Clear();
+            Tip("本机授权已撤销。"+note);
         }
 
         // Refreshes never own the global busy lock. A slow website must not
@@ -144,7 +164,9 @@ namespace AIWhale {
         void RequireRelayAction(Request r){
             bool launch=r.action=="launch" || r.action=="history-now" || r.action=="history-list" ||
                 r.action=="history-open" || r.action=="history-import";
-            bool device=r.action=="logout" || r.action=="group" || r.action=="recharge";
+            bool device=r.action=="logout" || r.action=="group" || r.action=="recharge" || r.action=="copy-device" ||
+                r.action=="image-enable" || r.action=="image-confirm" ||
+                r.action=="image-disable" || r.action=="image-model";
             if(prefs.mode!="relay"){
                 if(device || !String.IsNullOrEmpty(r.scope))throw ChangedSession();
                 return;
@@ -152,7 +174,16 @@ namespace AIWhale {
             if(!device && !launch)return;
             usage.Observe(SessionStamp(),DateTimeOffset.UtcNow);
             usage.RequireScope(r.scope);
+            if(r.action=="copy-device" && (!usage.Ready || account.device_id<=0 || pairing!=null ||
+                !String.IsNullOrEmpty(r.value)))throw ChangedSession();
             if(launch)usage.RequireLaunch();
+        }
+        // The WebView supplies only a scoped click. Never send the identifier,
+        // a device grant or a pairing code back in a render or notification.
+        void CopyDeviceNumber(){
+            try{writeDeviceNumber(account.device_id.ToString(System.Globalization.CultureInfo.InvariantCulture));}
+            catch(Exception){throw new Notice("剪贴板不可用，请稍后重试。");}
+            Tip("已复制本机设备号。请勿分享配对码或密钥。");
         }
     }
 }

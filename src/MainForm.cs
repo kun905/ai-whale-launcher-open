@@ -153,6 +153,7 @@ namespace AIWhale {
                 localVersion=localDesktop.Version,localName=localDesktop.PathName==null?null:Path.GetFileName(localDesktop.PathName),
                 authTitle,packageProgress,verified=Verified,
                 busy,account=showUsage?RelaySelection.View(account,usage.Ready):null,
+                image=showUsage?ImageView():null,
                 usage=showUsage?usage.View():null,
                 code,connected=showUsage && hasSession,provider,mode=prefs.mode,dark=prefs.dark,
                 identity=LaunchIdentity.View(identities,Ready && prefs.mode=="direct" && signedHome!=null,SelectedId,officialIssue),

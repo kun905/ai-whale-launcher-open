@@ -1,6 +1,22 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.3.3 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.4.0**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
+
+### 在 Codex 中生成和编辑图片
+
+[v0.4.0 更新说明](docs/v0.4.0-更新说明.md) · [发布前验收](docs/v0.4.0-发布前验收.md)
+
+1. 在「启动与账号」选择 AI Whale 账号，配对当前电脑或刷新账户。每台设备独立确认，无需登记设备号。
+2. 打开「AI 生图」，确认模型、图片计费和本地保存方式。如果检测到个人生图 Skill，请按需选择「使用 AI Whale」。
+3. 退出 Codex 并通过启动器重新打开。在同一项目中可以先生成图片，再指定上一张图片继续编辑。每次编辑会上传选中的参考图，并另存一张新图。
+
+生图默认关闭。生成和编辑使用这台设备的专用图片密钥，按图片分组从账号余额结算。原图保存在发起任务的电脑。关闭 Codex 后，已提交的任务可以继续保存。若网络中断后提示结果未知，请先核对用量，避免重复提交。服务端没有可供补下载的副本。
+
+### 从上一版升级
+
+先等待当前生图任务完成。收到更新后，可点击首页横幅更新并重启启动器。手动升级时，正式安装版沿用已登记目录，便携版完整解压到新的空文件夹。要迁移安装目录，请先卸载旧安装版。若提示「下次启动生效」，请退出 Codex 并从新启动器重新打开。无需手动复制登录文件或图片密钥。
+
+更新检查只跟踪正式版。正式安装版与测试安装版分开安装，共用本机登录和 Codex 目录。升级和卸载均保留本机已保存的图片。卸载只清理属于该安装位置的受管生图配置，当前对话通道不会随之切换。
 
 ## v0.3.3 首页更新提醒
 
@@ -161,7 +177,7 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.3.3-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。
+使用本次构建配套的 `AI-Whale-Launcher-0.4.0-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 
@@ -172,16 +188,20 @@ pwsh -NoProfile -File ./build.ps1
 # 只编译和运行基础测试
 pwsh -NoProfile -File ./build.ps1 -TestOnly
 
-# 仅构建本地便携包，保留原有发布清单
+# 仅构建本地便携包，使用独立版本目录并使该目录的旧签名与清单失效
 pwsh -NoProfile -File ./build.ps1 -PortableOnly
 
 # 仅适用于 beta 版本源码，在单独的版本目录生成两个测试包，保留正式更新清单
 # pwsh -NoProfile -File ./build.ps1 -LocalBeta
+
+# 维护者使用已配置的 Windows 密钥容器签署版本目录内的候选包，随后生成配套源码包
+# pwsh -NoProfile -File ./build.ps1 -Candidate -Sign
+# pwsh -NoProfile -File ./tools/PackageSource.ps1
 ```
 
 首次构建通过锁文件获取 Rust 依赖，并下载指定版本的 WebView2 SDK、Tomlyn、Json.NET、Zstandard 和 NSIS。构建脚本校验下载包的哈希，支持用 `-Cache` 指定这些下载包的缓存目录。运行文件位于 `build/app`，安装包、便携包和校验清单位于 `dist`。
 
-源码构建默认不签署更新清单。`resources/update-public.xml` 只含验证公钥。自行发行时请修改更新地址、源码链接和验证公钥，使用自己的签名密钥。`tools/Sign.ps1` 可使用 Windows 密钥容器签名。请勿提交私钥或设备数据。
+源码构建默认不签署更新清单。`resources/update-public.xml` 只含验证公钥。自行发行时请修改更新地址、源码链接和验证公钥，使用自己的签名密钥。`tools/Sign.ps1` 可使用 Windows 密钥容器签名。请勿提交私钥或设备数据。带签名的 Beta 和候选构建先检查原生组件、安装与更新逻辑，再将两个发布包、清单和签名写入 `dist/v<版本>`，构建后自动验签。清单签名覆盖安装包和便携包的 SHA-256，源码包另列校验和。Windows 程序发布者签名（Authenticode）单独管理。
 
 ### 测试
 

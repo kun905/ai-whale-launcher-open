@@ -459,6 +459,7 @@ namespace AIWhale {
                 Directory.CreateDirectory(IO.Root);
                 Environment.SetEnvironmentVariable("CODEX_HOME",IO.Data("fake-home"));
                 Config();Versions();Isolation();BrowserLogin();SetupAndSignIn();AccountDetails();
+                ImageMcpConfigChecks();ImageMcpChecks();ImageAccountChecks();ImageRegistrationChecks();
                 HistoryBasics();
                 if(args.Length>0 && args[0]=="export"){ReportTests();ExportTests();ExportWindowTests();}
                 if(args.Length>0 && args[0]=="preview")PreviewTests();
@@ -532,10 +533,15 @@ namespace AIWhale {
                     Test(!Official.Status(app.CLI,IO.Data("portable-login"),CancellationToken.None),"real portable CLI on fresh home");
                 }
                 if(args.Length>0 && args[0]=="verify"){
-                    byte[] raw=File.ReadAllBytes("dist/manifest.json"),sig=File.ReadAllBytes("dist/manifest.sig");
+                    if(args.Length>2 || (args.Length==2 && String.IsNullOrWhiteSpace(args[1])))
+                        throw new ArgumentException("Usage: Suite.exe verify [release-directory]");
+                    string packageDir=args.Length==2 ? Path.GetFullPath(args[1]) :
+                        (Build.Version.Contains("-beta.") ? Path.Combine("dist","v"+Build.Version) : "dist");
+                    byte[] raw=File.ReadAllBytes(Path.Combine(packageDir,"manifest.json"));
+                    byte[] sig=File.ReadAllBytes(Path.Combine(packageDir,"manifest.sig"));
                     var m=Updates.VerifyManifest(raw,sig,"v"+Build.Version);
-                    Test(m.setup==IO.HashFile("dist/"+Updates.FileName(m.tag,false)),"signed setup");
-                    Test(m.portable==IO.HashFile("dist/"+Updates.FileName(m.tag,true)),"signed zip");
+                    Test(m.setup==IO.HashFile(Path.Combine(packageDir,Updates.FileName(m.tag,false))),"signed setup");
+                    Test(m.portable==IO.HashFile(Path.Combine(packageDir,Updates.FileName(m.tag,true))),"signed zip");
                     raw[0]^=1;
                     Test(Denied(()=>Updates.VerifyManifest(raw,sig,null)),"tampered manifest rejected");
                 }
