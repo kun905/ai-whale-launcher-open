@@ -29,7 +29,9 @@ internal static class Packaged {
                 render.Invoke(form,null);
                 for(int i=0;i<50;i++){
                     await Task.Delay(60);
-                    if(await js("document.getElementById('wl-launcher-update').open&&"+
+                    if(await js("document.querySelector('#wl-launch #wl-launcher-update').offsetWidth>0&&"+
+                        "!document.querySelector('dialog[open]')&&document.getElementById('wl-mascot').offsetWidth>130&&"+
+                        "document.querySelector('#wl-mascot [data-mosaic] rect[visibility=visible]')!==null&&"+
                         "document.getElementById('wl-update-meter').position===0.5&&"+
                         "document.getElementById('wl-update-percent').textContent==='50%'")!="true")continue;
                     await js("document.getElementById('wl-stop-update').click()");
@@ -49,12 +51,12 @@ internal static class Packaged {
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var send=form.GetType().GetMethod("Send",flags);
         var render=form.GetType().GetMethod("Render",flags);
-        Func<bool,object> view=quiet=>new {
+        Func<bool,bool,object> view=(quiet,chosen)=>new {
             version="26.1218.6710.0",channel="msix",mode="relay",connected=true,dark=true,
             verified=true,reduceMotion=quiet,profiles=new object[0],code="",latest="",portable=true,
             shared=new { mode="direct" },language=new { chinese=false,managed=false },
-            usage=new {scope="test-only",state="ready",canChange=true,canLaunch=true},
-            account=new {name="Test",email="user@example.invalid",balance=1,today=0,group_id=6,enabled=true,groups=new[]{
+            usage=new {scope="test-only",state="ready",canChange=true,canLaunch=chosen},
+            account=new {name="Test",email="user@example.invalid",balance=1,today=0,group_id=chosen?6:0,enabled=chosen,groups=new[]{
                 new {id=3,name="GPT Plus",subscription=false,rate=0.15},
                 new {id=6,name="GPT Pro",subscription=false,rate=0.35},
                 new {id=25,name="GPT Pro 200",subscription=false,rate=0.7}}},
@@ -62,12 +64,28 @@ internal static class Packaged {
                 "gpt-image-2.5-flare","gpt-image-2.6-sunburst","gpt-image-2","gpt-image-2.5-sunburst","gpt-image-2.6-flare"}}
         };
         try{
-            send.Invoke(form,new object[]{"state",view(true)});
+            send.Invoke(form,new object[]{"state",view(true,false)});
+            for(int i=0;i<30;i++){
+                await Task.Delay(50);
+                if(await js("document.getElementById('wl-summary').textContent==='选择价格分组'")!="true")continue;
+                if(await js(@"(()=>{
+                    const f=id=>document.getElementById('wl-'+id)
+                    f('primary').click()
+                    if(!f('tier-tip').offsetWidth || document.activeElement!==f('details'))return false
+                    f('tier-tip').click()
+                    if(!f('sheet').open || f('sheet').dataset.view!=='groups' || !f('tier-tip').hidden)return false
+                    f('sheet-close').click()
+                    return true
+                })()")!="true")return false;
+                break;
+            }
+            if(await js("document.getElementById('wl-summary').textContent==='选择价格分组'")!="true")return false;
+            send.Invoke(form,new object[]{"state",view(true,true)});
             for(int i=0;i<30;i++){
                 await Task.Delay(50);
                 if(await js("document.getElementById('wl-summary').textContent.includes('0.35×')")!="true")continue;
                 if(await js("document.getElementById('wl-mascot').disabled")!="true")return false;
-                send.Invoke(form,new object[]{"state",view(false)});
+                send.Invoke(form,new object[]{"state",view(false,true)});
                 await Task.Delay(80);
                 return await js(@"(()=>{
                     const f=id=>document.getElementById('wl-'+id)
@@ -277,13 +295,13 @@ internal static class Packaged {
                                 "const ready=!!row&&row.textContent.includes(f('program-version').textContent)&&!!row.querySelector('.wl-program-path');"+
                                 "f('close-installer').click();return ready})()");
                             bool sheets=await LauncherSheets(form,js);
-                            Console.WriteLine("home mascot, colored tiers, image models and account sheets WebView2 "+(sheets?"PASS":"FAIL"));
+                            Console.WriteLine("first-group guidance, home mascot, colored tiers, image models and account sheets WebView2 "+(sheets?"PASS":"FAIL"));
                             await js("document.getElementById('wl-theme').click();document.getElementById('wl-open-tools').click()");
                             await Task.Delay(250);
                             ok=sheets && checkedProgram=="true" && await js("document.getElementById('wl-app').dataset.theme==='dark' && !document.getElementById('wl-tools').hidden && document.getElementById('wl-open-history')!==null && !!document.getElementById('wl-shared-restore')")=="true";
                             if(ok){
                                 ok=await UpdateProgress(form,js);
-                                Console.WriteLine("launcher update 50 percent and native cancel WebView2 "+(ok?"PASS":"FAIL"));
+                                Console.WriteLine("inline launcher update, whale mosaic at 50 percent and native cancel WebView2 "+(ok?"PASS":"FAIL"));
                             }
                             if(ok && portable){
                                 ok=await Market(js,root);

@@ -77,14 +77,10 @@
       <div class="workspace screen" id="wl-screen">
         <section class="cx-page" id="wl-launch" aria-label="启动与账号">
           <div id="wl-home-notice" role="status" aria-live="polite" aria-atomic="true">
-            <button id="wl-home-update" type="button" aria-haspopup="dialog" hidden>
+            <button id="wl-home-update" type="button" aria-controls="wl-launcher-update" hidden>
               <span id="wl-tide" aria-hidden="true">
-                <svg viewBox="0 0 600 100" preserveAspectRatio="none" fill="none">
-                  <path fill="#278aff" fill-opacity=".2" d="M0 60 Q75 1 150 60 T300 60 T450 60 T600 60 V100 H0Z"/>
-                </svg>
-                <svg viewBox="0 0 600 100" preserveAspectRatio="none" fill="none">
-                  <path fill="#60dfff" fill-opacity=".16" d="M0 76 Q75 15 150 76 T300 76 T450 76 T600 76 V100 H0Z"/>
-                </svg>
+                <svg viewBox="0 0 14 8" shape-rendering="crispEdges"><g></g></svg>
+                <svg class="wl-current" viewBox="0 0 500 60" preserveAspectRatio="none" fill="none" aria-hidden="true"></svg>
               </span>
               <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M16 21V4m-7 7 7-7 7 7M5 20v5q0 3 3 3h16q3 0 3-3v-5"/>
@@ -98,13 +94,30 @@
               <div id="wl-flecks" aria-hidden="true"></div>
               <button id="wl-mascot" type="button" aria-label="和小鲸鱼互动"></button>
             </div>
+            <section id="wl-launcher-update" hidden aria-labelledby="wl-update-phase" aria-describedby="wl-update-target wl-update-hint">
+              <div class="wl-transfer">
+                <div class="wl-meter-head">
+                  <h2 id="wl-update-phase" role="status" tabindex="-1"></h2>
+                  <b id="wl-update-percent" aria-hidden="true"></b>
+                </div>
+                <progress id="wl-update-meter" aria-labelledby="wl-update-phase" aria-describedby="wl-update-bytes"></progress>
+                <div class="wl-transfer-info"><span id="wl-update-target"></span><span id="wl-update-bytes"></span></div>
+                <button id="wl-stop-update" type="button" title="取消更新 (Esc)" aria-label="取消更新" aria-keyshortcuts="Escape" hidden>
+                  <svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>取消
+                </button>
+              </div>
+              <p id="wl-update-hint"></p>
+            </section>
             <nav class="tp-tabs" role="group" aria-label="登录方式">
               <button class="wl-mode" type="button" id="wl-direct" aria-pressed="false"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-1a8 6 0 0 1 16 0v1"/></svg>官方账号</button>
               <button class="wl-mode" type="button" id="wl-relay" aria-pressed="true"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6q2.5-3 5 0t5 0 5 0 5 0M2 12q2.5-3 5 0t5 0 5 0 5 0M2 18q2.5-3 5 0t5 0 5 0 5 0"/></svg>AI Whale 账号</button>
             </nav>
-            <button type="button" id="wl-primary" class="cx-primary"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4.7Q5.5 2.8 7.2 3.7L20 11Q21.7 12 20 13L7.2 20.3Q5.5 21.2 5.5 19.3Z"/></svg><span id="wl-launch-label">启动 Codex</span><kbd aria-hidden="true">↵</kbd></button>
+            <button type="button" id="wl-primary" class="cx-primary"><svg id="wl-browser-icon" class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M3 12h18M12 2.75C6.8 8 6.8 16 12 21.25C17.2 16 17.2 8 12 2.75Z"/></svg><svg id="wl-play-icon" class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4.7Q5.5 2.8 7.2 3.7L20 11Q21.7 12 20 13L7.2 20.3Q5.5 21.2 5.5 19.3Z"/></svg><span id="wl-launch-label">启动 Codex</span><kbd aria-hidden="true">↵</kbd></button>
             <div id="wl-quick">
-              <button id="wl-details" type="button" aria-haspopup="dialog"><span id="wl-option-icon"></span><span id="wl-summary"></span><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+              <button id="wl-window-login" type="button" hidden><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M3 9h18M6 6.5h.1M9 6.5h.1"/></svg>在此窗口登录</button>
+              <button id="wl-details" type="button" aria-labelledby="wl-summary" aria-haspopup="dialog"><span id="wl-option-icon"></span><span id="wl-summary"></span><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                <span id="wl-tier-tip" role="tooltip" hidden>先在这里选一个价格分组，再启动 Codex</span>
+              </button>
               <button id="wl-quick-add" type="button"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>添加账号</button>
               <button id="wl-quick-image" type="button" aria-haspopup="dialog"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM3 17l5-5 4 4 4-5 5 5M15.5 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg>AI 生图<svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
               <button id="wl-quick-toggle" type="button" class="wl-toggle" aria-label="AI 生图" role="switch" aria-checked="false"><span></span></button>
@@ -238,7 +251,7 @@
                   </div>
                   <div class="cx-row-controls">
                     <button type="button" class="cx-secondary" id="wl-check">检查更新</button>
-                    <button type="button" class="cx-primary" id="wl-apply-update" aria-haspopup="dialog" hidden>更新并重启</button>
+                    <button type="button" class="cx-primary" id="wl-apply-update" aria-controls="wl-launcher-update" hidden>更新并重启</button>
                   </div>
                 </div>
               </div>
@@ -251,7 +264,7 @@
       <footer id="wl-bottom">
         <button id="wl-update" type="button" title="版本与更新" aria-haspopup="dialog"><span>v__VERSION__</span><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
         <div id="wl-banner" role="status" hidden>
-          <button type="button" id="wl-upgrade" aria-haspopup="dialog">
+          <button type="button" id="wl-upgrade" aria-controls="wl-launcher-update">
             <span>更新并重启</span><small id="wl-upgrade-target"></small><small id="wl-upgrade-beta" hidden>保留测试版</small>
           </button>
         </div>
@@ -334,10 +347,10 @@
         <section data-pane="login" hidden>
             <div id="wl-guide" class="wl-inline" hidden>
               <b id="wl-guide-title">使用 AI Whale 账号</b>
-              <div id="wl-guide-info">在此窗口登录中转站，再核对配对码。</div>
+              <div id="wl-guide-info">使用浏览器或在此窗口登录，再核对配对码。</div>
               <strong id="wl-code" hidden></strong>
               <div class="wl-login-links">
-                <button type="button" class="wl-text" id="wl-internal" hidden>本窗口继续</button>
+                <button type="button" class="wl-text" id="wl-internal" hidden>在此窗口登录</button>
                 <button type="button" class="wl-text" id="wl-browser">浏览器登录 ↗</button>
                 <button type="button" class="wl-text" id="wl-cancel-pair" hidden>取消登录</button>
               </div>
@@ -498,22 +511,6 @@
         <button type="button" class="wl-text" id="wl-preview-prev">上一页</button>
         <button type="button" class="wl-text" id="wl-preview-next">下一页</button>
       </div>
-    </dialog>
-    <dialog id="wl-launcher-update" aria-labelledby="wl-update-phase" aria-describedby="wl-update-target wl-update-hint">
-      <header>
-        <span class="wl-logo" aria-hidden="true"></span>
-        <span>AI Whale 启动器<small id="wl-update-target"></small></span>
-      </header>
-      <div class="wl-meter-head">
-        <h2 id="wl-update-phase" role="status" tabindex="-1"></h2>
-        <b id="wl-update-percent"></b>
-      </div>
-      <progress id="wl-update-meter" aria-labelledby="wl-update-phase" aria-describedby="wl-update-bytes"></progress>
-      <div class="wl-spread">
-        <span id="wl-update-bytes"></span>
-        <button type="button" class="wl-small" id="wl-stop-update" hidden>取消下载</button>
-      </div>
-      <p id="wl-update-hint"></p>
     </dialog>
     <dialog id="wl-history-running" aria-labelledby="wl-history-working" aria-describedby="wl-switch-detail wl-switch-hint">
       <div class="wl-meter-head" id="wl-switch-head" hidden>

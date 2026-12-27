@@ -30,7 +30,8 @@ namespace AIWhale {
                 catch(OperationCanceledException){cancelled=stream.Position==0;}
             }
             Test(cancelled && new Updates.ProgressInfo("prepare").cancellable &&
-                !new Updates.ProgressInfo("verify").cancellable && !new Updates.ProgressInfo("restart").cancellable,
+                new Updates.ProgressInfo("verify").cancellable && !new Updates.ProgressInfo("install").cancellable &&
+                !new Updates.ProgressInfo("restart").cancellable,
                 "cancel stops stream consumption and cannot interrupt replacement");
             Test(Updates.Allowed(new Uri(Updates.Base)) &&
                 new[]{"http://github.com/a","https://github.com:8080/a","https://github.com.example.invalid",
@@ -48,6 +49,15 @@ namespace AIWhale {
             Test(Denied(()=>UpdateTarget.Folder("../other")) &&
                 new[]{@"\\host\share",@"\\?\C:\path","C:relative",dir+@"\..",dir+":data",dir+@"\NUL.txt"}
                 .All(p=>Denied(()=>UpdateTarget.DirectoryPath(p))),"invalid handoff and unsafe destination paths rejected");
+            var cancelDir=Updates.SaveVerified(tag,true,data,m);
+            File.WriteAllText(Path.Combine(cancelDir,"manifest.json"),"test");
+            File.WriteAllText(Path.Combine(cancelDir,"manifest.sig"),"test");
+            Updates.DiscardDownload(cancelDir,tag,true);
+            Test(!Directory.Exists(cancelDir)&&Directory.Exists(dir),"cancelled verification discards only its own cache");
+            var preserved=Path.Combine(dir,"preserved.txt");
+            File.WriteAllText(preserved,"my file");
+            Updates.DiscardDownload(dir,tag,true);
+            Test(File.ReadAllText(preserved)=="my file","cancellation cleanup leaves unrelated files intact");
             var helper=Embedded.Read("updater");
             Test(helper.Length>1024 && helper[0]=='M' && helper[1]=='Z',"update worker embedded in launcher");
             var bad=IO.Data("fake-update-host");

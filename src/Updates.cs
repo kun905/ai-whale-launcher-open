@@ -44,7 +44,7 @@ namespace AIWhale {
             public bool cancellable {get;set;}
             internal ProgressInfo(string phase,long received=0,long total=0){
                 this.phase=phase;this.received=received;this.total=total;
-                cancellable=phase=="prepare" || phase=="download";
+                cancellable=phase=="prepare" || phase=="download" || phase=="verify";
             }
         }
         internal static byte[] ReadBody(Stream stream,long length,int limit,CancellationToken token,Action<ProgressInfo> progress){
@@ -124,6 +124,16 @@ namespace AIWhale {
             UpdateTarget.WriteNew(target,data);
             if(IO.HashFile(target)!=(portable?manifest.portable:manifest.setup))throw new Notice("更新包完整性校验失败。");
             return dir;
+        }
+        // Only the fresh, pre-handoff cache belongs to a cancelled verification.
+        internal static void DiscardDownload(string dir,string tag,bool portable){
+            try{
+                if(!IsNewer(new Release{tag_name=tag},Build.Version) ||
+                    !String.Equals(dir,UpdateTarget.Folder(Path.GetFileName(dir)),StringComparison.OrdinalIgnoreCase))return;
+                foreach(string file in new[]{FileName(tag,portable),"manifest.json","manifest.sig"})
+                    File.Delete(Path.Combine(dir,file));
+                Directory.Delete(dir,false);
+            }catch(Exception){} // Leave a locked cache alone. Never remove other files.
         }
         internal static string Download(string tag,bool portable,CancellationToken token,Action<ProgressInfo> progress){
             if(!IsNewer(new Release{tag_name=tag},Build.Version))throw new Notice("当前已是最新版本。");

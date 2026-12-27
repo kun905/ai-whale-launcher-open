@@ -121,11 +121,14 @@ namespace AIWhale {
         internal static void RequireClosed() {
             if(Running())throw new Notice("请先保存任务，完全退出 Codex 桌面端，再回来启动。不会强制关闭正在运行的任务。");
         }
-        internal static void OpenURL(string url) {
+        internal static bool AllowedURL(string url) {
             // Only callers with fixed destinations and validated pairing tickets.
-            if(!new[]{StoreURL,StoreWeb,Build.Source,Net.Site+"/purchase",Net.Site+"/launcher",Net.Site+"/keys",Updates.Releases}.Contains(url)
-                && !Regex.IsMatch(url,@"\Ahttps://sub\.aigcwhale\.top/launcher\?ticket=[0-9a-f]{64}\.[0-9]{10}\.[a-zA-Z0-9_-]{43}\z"))
-                throw new Notice("已阻止未知链接。");
+            return new[]{StoreURL,StoreWeb,Build.Source,Net.Site+"/purchase",Net.Site+"/launcher",Net.Site+"/keys",
+                    SignInSite.Register,SignInSite.ForgotPassword,Updates.Releases}.Contains(url)
+                || Regex.IsMatch(url??"",@"\Ahttps://sub\.aigcwhale\.top/launcher\?ticket=[0-9a-f]{64}\.[0-9]{10}\.[a-zA-Z0-9_-]{43}\z");
+        }
+        internal static void OpenURL(string url) {
+            if(!AllowedURL(url))throw new Notice("已阻止未知链接。");
             Process.Start(new ProcessStartInfo(url){ UseShellExecute=true });
         }
         internal static void Store() {

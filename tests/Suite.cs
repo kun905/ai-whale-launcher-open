@@ -226,6 +226,13 @@ namespace AIWhale {
             Test(SignInSite.Allowed(link,link) && SignInSite.Allowed(login,link) && !link.Contains(pair.secret),"exact approval and login route, secret stays out of web view");
             Test(new[]{Net.Site,link+"#fragment",login+"&next=/admin",login.Replace("https:","http:"),login.Replace(".top/",".top.example.invalid/"),
                 "file:///x",Net.Site+"/login?redirect=https://example.invalid/",link.Replace("desktop=1","desktop=0")}.All(v=>!SignInSite.Allowed(v,link)),"other origins and redirects rejected");
+            Test(StoreApp.AllowedURL(Net.Site+"/register") && StoreApp.AllowedURL(Net.Site+"/forgot-password") &&
+                StoreApp.AllowedURL(SignInSite.Link(pair)) && !StoreApp.AllowedURL(link) &&
+                new[]{SignInSite.Register+"?redirect=/admin",SignInSite.ForgotPassword+"?ticket=test",
+                    "https://sub.aigcwhale.top.example.invalid/register","http://sub.aigcwhale.top/forgot-password"}
+                    .All(url=>!StoreApp.AllowedURL(url)) &&
+                !SignInSite.Allowed(SignInSite.Register,link) && !SignInSite.Allowed(SignInSite.ForgotPassword,link),
+                "account help opens only fixed public pages outside the private pairing view");
             pair.code="FFFF-XXXX";
             Test(Denied(()=>SignInSite.Link(pair)),"incorrect confirmation code rejected");
             pair.ticket+="&extra=1";
@@ -283,6 +290,14 @@ namespace AIWhale {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+            // Exercise the same native buttons without opening a real browser.
+            var destinations=new System.Collections.Generic.List<string>();
+            using(var actions=SignInSite.AccountLinks(1f,false,destinations.Add)){
+                ((Button)actions.Controls["register"]).PerformClick();
+                ((Button)actions.Controls["forgot-password"]).PerformClick();
+            }
+            Test(destinations.SequenceEqual(new[]{Net.Site+"/register",Net.Site+"/forgot-password"}),
+                "register and forgot-password buttons dispatch the expected public URLs");
             var prefs=Preferences.Load();prefs.mode="relay";prefs.Save();
             using(var host=new MainForm()){
                 host.ShowInTaskbar=false;
@@ -295,7 +310,7 @@ namespace AIWhale {
                         for(int i=0;i<65;i++){
                             await Task.Delay(300);
                             if(shell.CoreWebView2!=null && await shell.CoreWebView2.ExecuteScriptAsync(
-                                "(() => {const go=document.querySelector('#wl-primary');if(!go || go.disabled || go.offsetWidth===0 || go.textContent!=='在此窗口登录')return false;go.click();return true})()")=="true")break;
+                                "(() => {const go=document.querySelector('#wl-window-login');if(!go || go.disabled || go.offsetWidth===0 || go.textContent!=='在此窗口登录' || document.getElementById('wl-launch-label').textContent!=='使用浏览器登录')return false;go.click();return true})()")=="true")break;
                         }
                         for(int i=0;i<90;i++){
                             await Task.Delay(350);
@@ -309,7 +324,21 @@ namespace AIWhale {
                                 !core.Settings.AreHostObjectsAllowed && !core.Settings.IsPasswordAutosaveEnabled && !core.Settings.IsGeneralAutofillEnabled,
                                 "isolated first-party private window, no native bridge or password storage");
                             Test(await core.ExecuteScriptAsync("document.documentElement.scrollHeight<=innerHeight+1 && document.documentElement.scrollWidth<=innerWidth+1")=="true","live login fits native viewport");
-                            var header=panel.Controls.OfType<Panel>().Single();
+                            Test(await core.ExecuteScriptAsync("matchMedia('(prefers-color-scheme: dark)').matches")==(prefs.dark?"true":"false"),
+                                "private login form and account actions share launcher theme");
+                            var links=panel.Controls.OfType<TableLayoutPanel>().Single();
+                            Test(links.Visible && links.Top>=login.Bottom && links.Bottom<=panel.ClientSize.Height &&
+                                links.Controls.OfType<Button>().All(b=>b.Visible && b.Enabled && b.Left>=0 && b.Right<=links.Width) &&
+                                links.Controls.ContainsKey("register") && links.Controls.ContainsKey("forgot-password"),
+                                "registration and password reset visible below sign-in");
+                            var header=panel.Controls.OfType<Panel>().Single(b=>b.Dock==DockStyle.Top);
+                            var original=host.Size;
+                            host.Size=host.MinimumSize;
+                            Test(login.Top>=header.Bottom && login.Height>0 && login.Width==panel.ClientSize.Width &&
+                                links.Top==login.Bottom && links.Bottom<=panel.ClientSize.Height &&
+                                links.Controls.OfType<Button>().All(b=>b.Left>=0 && b.Right<=links.Width && b.Bottom<=links.Height),
+                                "links stay below the login form at minimum window size");
+                            host.Size=original;
                             var button=header.Controls.OfType<Button>().Single(b=>b.Text=="取消");
                             button.PerformClick();
                             for(int j=0;j<25;j++){
@@ -482,7 +511,17 @@ namespace AIWhale {
                 Test(CuratedMarket.Relative(prefix+"plugins/foo/")==@"plugins\foo" &&
                     new[]{"../other","dir/../../other","test:stream","other\\file","/absolute",".git/config","prn.txt","bad./abc"}
                     .All(x=>Denied(()=>CuratedMarket.Relative(prefix+x))),"catalog path validation");
-                if(args.Length>0 && args[0]=="signin")AnonymousWindow();
+                if(args.Length>0 && args[0]=="signin"){
+                    // SharedConfig deliberately rejects a CODEX_HOME inside IO.Root.
+                    // Test login with a separate empty home, never a real profile.
+                    string previous=Environment.GetEnvironmentVariable("CODEX_HOME");
+                    try{
+                        var home=FolderIn(SourceFolder(),".codex");
+                        Environment.SetEnvironmentVariable("CODEX_HOME",home);
+                        Test(SharedConfig.Home(false)==home,"anonymous sign-in uses an isolated Codex home");
+                        AnonymousWindow();
+                    }finally{Environment.SetEnvironmentVariable("CODEX_HOME",previous);}
+                }
                 if(args.Length>0 && args[0]=="tools")LocalToolWindow();
                 if(args.Length>0 && args[0]=="first")FirstRunWindow();
                 var desktop=StoreApp.Find();

@@ -87,6 +87,7 @@ function endSheet(){
   if(manage||editing){manage=false;editing='';drawProfiles()}
 }
 function showSheet(name,back=''){
+  clearTierTip()
   if(!state||$('main').hidden||!Object.hasOwn(titles,name))return
   if(name==='groups'&&!relayAccount(state))name='login'
   if(name==='image'&&!imageOffer(state))return
@@ -121,6 +122,7 @@ sheet.addEventListener('click',e=>{
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)closeSheet()
 })
 function page(name){
+  clearTierTip()
   endSheet()
   closeRecent()
   for(const pane of pages){
@@ -152,7 +154,16 @@ bind('version-action',()=>{
   else post('check')
 })
 bind('install-link',()=>{endSheet();$('install').click()})
-bind('login',()=>{endSheet();post(needsLogin(state)?'login':'refresh')})
+function signInHere(){
+  if(state.mode!=='relay'||state.busy||!needsLogin(state))return
+  endSheet()
+  post('login')
+}
+bind('window-login',signInHere)
+bind('login',()=>{
+  if(needsLogin(state))signInHere()
+  else {endSheet();post('refresh')}
+})
 bind('direct',()=>{if(state.mode!=='direct')post('mode','direct')})
 bind('relay',()=>{if(state.mode!=='relay')post('mode','relay')})
 const relayAccount=s=>s.mode==='relay'&&!needsLogin(s)?s.account:null
@@ -274,7 +285,7 @@ function drawPackages(){
   hide('installer-restore',!!state.version||!state.shared?.canRestore)
   $('installer-restore').disabled=!!state.busy
   hide('pending',!state.pendingPackage||channel!=='msix')
-  const open=first||showInstaller||!!progress
+  const open=(first||showInstaller||!!progress)&&!(state.busy&&state.launcherUpdate)
   hide('main',open);hide('installer',!open)
   $('install').setAttribute('aria-expanded',String(open))
   if(!open)return
@@ -755,6 +766,23 @@ const usageState=s=>s.usage?.state||(s.account?'ready':'idle')
 const needsLogin=s=>!s.connected||['revoked','expired'].includes(usageState(s))
 const freshUsage=s=>!needsLogin(s)&&usageState(s)==='ready'
 const canChooseGroup=s=>freshUsage(s)&&(!s.usage||s.usage.canChange===true)
+// A missing text tier can be fixed on the home screen. Never bypass canApply.
+function needsTier(s){
+  const a=relayAccount(s)
+  return !!a&&!s.shared?.pending&&canChooseGroup(s)&&allowed(a).length>0&&
+    !a.groups.some(g=>g?.id===a.group_id)
+}
+function clearTierTip(){
+  hide('tier-tip',true)
+  $('details').removeAttribute('aria-describedby')
+}
+function guideTier(){
+  const button=$('details')
+  hide('tier-tip',false)
+  button.setAttribute('aria-describedby','wl-tier-tip')
+  button.focus({preventScroll:true})
+}
+$('details').addEventListener('blur',clearTierTip)
 function canApply(s){
   if(s.mode!=='relay')return !!s.verified&&!missingChoice(s)
   if(!freshUsage(s)||!s.account?.enabled||s.usage&&!s.usage.canLaunch)return false
@@ -848,58 +876,114 @@ function closeRecent(){
 bind('scan',()=>{if(markets)drawMarkets(null);else requestMarket('scan')})
 bind('market-rescan',()=>requestMarket('scan'))
 bind('update',()=>showSheet('version'));bind('check',()=>post('check'));bind('releases',()=>post('releases'))
-const updateDialog=$('launcher-update'),launcherVersion=$('update').textContent
+const updatePanel=$('launcher-update'),launcherVersion=$('update').textContent
 const separateRelease=s=>s.portable===false&&launcherVersion.includes('-beta.')
-const updatePhases={prepare:'正在核对版本',download:'正在下载更新',verify:'正在验证更新包',restart:'正在准备重启'}
-let stoppingUpdate=false
+const updatePhases={prepare:'正在核对版本',download:'正在下载更新',verify:'正在验证更新包',install:'正在准备安装',restart:'正在准备重启'}
+let stoppingUpdate=false,updateOrigin='launch'
+function enterUpdate(){
+  updateOrigin=pages.find(id=>!$(id).hidden)||'launch'
+  page('launch')
+  hide('main',false);hide('installer',true)
+  $('main').dataset.updating=''
+  $('top').inert=$('bottom').inert=$('mascot').inert=true
+  hide('home-update',true)
+  updatePanel.hidden=false
+}
+function leaveUpdate(){
+  updatePanel.hidden=true
+  stoppingUpdate=false
+  delete $('main').dataset.updating
+  $('top').inert=$('bottom').inert=$('mascot').inert=false
+  whaleLogo.endMeter()
+  page(updateOrigin)
+  if(!$('main').hidden){
+    const trigger=updateOrigin==='tools'?'apply-update':updateOrigin==='history'?'upgrade':'home-update'
+    if(!$(trigger).hidden)$(trigger).focus({preventScroll:true})
+  }
+}
 function drawLauncherUpdate(step){
   const {phase,received,total}=step
+  const entering=updatePanel.hidden
+  if(entering)enterUpdate()
   const download=phase==='download',meter=$('update-meter')
   const done=Number.isSafeInteger(received)&&received>=0?received:0
   const measured=download&&Number.isSafeInteger(total)&&total>0&&done<=total
-  whaleLogo.meter(measured?done/total:null)
+  const complete=['verify','install','restart'].includes(phase)
+  const value=complete?1:measured?done/total:null
+  whaleLogo.meter(value)
   const mb=n=>(n/1048576).toFixed(1)+' MB'
   const separate=separateRelease(state)
-  label('update-target',launcherVersion+' → '+state.latest)
-  const title=stoppingUpdate?'正在取消下载':updatePhases[phase]
+  const version=state.latest?launcherVersion+' → '+state.latest:launcherVersion
+  label('update-target',version)
+  $('update-target').title=version
+  // The host owns the cancellation boundary. A late reply may have already committed.
+  if(!step.cancellable)stoppingUpdate=false
+  const title=stoppingUpdate?'正在取消更新':updatePhases[phase]
   if($('update-phase').textContent!==title)label('update-phase',title)
-  label('update-percent',measured?Math.floor(100*done/total)+'%':'')
-  if(measured){
-    meter.max=total
-    meter.value=done
+  label('update-percent',value===null?'':complete?'100%':Math.floor(100*done/total)+'%')
+  if(value!==null){
+    meter.max=complete?1:total
+    meter.value=complete?1:done
   }else meter.removeAttribute('value')
   const detail=download?(measured?mb(done)+' / '+mb(total):'已下载 '+mb(done)):
-    phase==='restart'?'即将退出当前启动器':phase==='verify'?'检查文件完整性':'检查发布签名'
+    phase==='restart'?'即将退出当前启动器':phase==='install'?'等待更新程序就绪':phase==='verify'?'检查文件完整性':'检查发布签名'
   label('update-bytes',detail)
-  label('update-hint',separate?'将单独安装并打开正式版，保留当前测试版。':
+  label('update-hint',stoppingUpdate?'正在停止更新，当前版本将保留。':separate?'将单独安装并打开正式版，保留当前测试版。':
     '验证通过后将自动安装并重新打开启动器。')
   const cancel=$('stop-update')
+  const hadFocus=cancel===document.activeElement
   cancel.hidden=!step.cancellable
   cancel.disabled=cancel.hidden||stoppingUpdate
-  if(!updateDialog.open)updateDialog.showModal()
-  if(cancel.disabled&&document.activeElement!==$('update-phase'))$('update-phase').focus()
+  if(entering||hadFocus&&cancel.disabled)$('update-phase').focus({preventScroll:true})
 }
-// Build the decoration only on the first offer. CSS handles motion without
-// a render loop or restarting the waves on each account refresh.
+// Each row is a band of light in the shoal. Offset the tail after the body.
 function prepareTide(){
-  const tide=$('tide')
-  for(const [layer,svg] of [...tide.children].entries()){
-    for(let i=0;i<10;i++){
-      const path=document.createElementNS(svg.namespaceURI,'path')
-      const y=layer?76-i:60+i
-      path.setAttribute('d','M0 '+y+' Q75 '+(y-60+i*5)+' 150 '+y+' T300 '+y+' T450 '+y+' T600 '+y)
-      path.setAttribute('stroke',layer?'#a1f5ff':'#97ffe2')
-      path.setAttribute('stroke-opacity',i===0?'.65':'.32')
-      path.setAttribute('stroke-width',i===0?'1.6':'.85')
-      svg.append(path)
+  const tide=$('tide'),strip=tide.querySelector('g')
+  const bands=[
+    '    1       3',
+    '  24532   1 42',
+    ' 35654322433',
+    '244323 21  24',
+    '  21 32      2',
+    '       1'
+  ]
+  const colors=['','#1965b7','#157fd2','#239bec','#35bcf7','#62dcff','#9eeeff']
+  for(let frame=0;frame<16;frame++){
+    const phase=frame*Math.PI/8
+    const paths={}
+    bands.forEach((line,y)=>{
+      for(let x=0;x<line.length;x++){
+        if(line[x]===' ')continue
+        const wave=Math.sin(phase-x*.29)
+        const ink=Math.min(6,Math.max(1,+line[x]+Math.round(.75*wave)))
+        const row=frame*8+y+1+Math.round(Math.max(0,x-6)*.14*wave)
+        paths[ink]=(paths[ink]||'')+'M'+x+' '+row+'h1v1h-1Z'
+      }
+    })
+    for(const [ink,d] of Object.entries(paths)){
+      const path=document.createElementNS(strip.namespaceURI,'path')
+      path.setAttribute('fill',colors[ink])
+      path.setAttribute('d',d)
+      strip.append(path)
     }
   }
-  for(let i=0;i<34;i++){
+  // Thin currents sit below the pixel silhouette, clear of the headline.
+  const current=tide.querySelector('.wl-current')
+  for(let i=0;i<7;i++){
+    const line=document.createElementNS(current.namespaceURI,'path')
+    line.setAttribute('d','M0 29 C110 '+(3+i*6)+' 150 '+(86-i*5)+' 260 47 S395 '+(5+i*5)+' 500 '+(43-i*2))
+    line.setAttribute('stroke',i%2?'#67dcff':'#a0f4ff')
+    line.setAttribute('stroke-width',i===0?'.95':'.62')
+    line.setAttribute('opacity',i===0?'.55':'.32')
+    current.append(line)
+  }
+  // Scatter small glints over a slower layer of larger, dimmer tiles.
+  for(let i=0;i<88;i++){
     const dot=child(tide,'i','')
-    dot.style.left=(i*37%99)+'%'
-    dot.style.top=(10+i*23%84)+'%'
-    dot.style.setProperty('--size',(i%7===0?3.5:1.4+i%3*.5)+'px')
-    dot.style.animationDelay=-(i*1.73%8)+'s'
+    dot.style.left=(i*61.803%102-3)+'%'
+    dot.style.top=((i*37+i*i*1.3)%103-5)+'%'
+    dot.style.setProperty('--size',(i%4===0?9+i%6:3+i%5)+'px')
+    dot.style.animationDelay=-(i*2.37%12)+'s'
   }
 }
 function drawUpdate(s){
@@ -912,7 +996,8 @@ function drawUpdate(s){
   }
   const detail=separate?'单独安装正式版，保留测试版':'自动安装并重新打开 AI Whale 启动器'
   if($('home-detail').textContent!==detail)label('home-detail',detail)
-  hide('home-update',!available)
+  const updating=!!(s.busy&&(s.launcherUpdate||!updatePanel.hidden))
+  hide('home-update',!available||updating)
   hide('banner',!available)
   hide('update',available)
   hide('check',available)
@@ -925,29 +1010,26 @@ function drawUpdate(s){
     $(id).disabled=!!s.busy||!!s.checking||!available
   }
   for(const id of ['update','check'])$(id).disabled=!!s.checking||!!s.busy
-  if(s.busy&&s.launcherUpdate){endSheet();drawLauncherUpdate(s.launcherUpdate)}
-  if(!s.busy&&updateDialog.open){
-    stoppingUpdate=false
-    updateDialog.close()
-  }
+  if(s.busy&&s.launcherUpdate)drawLauncherUpdate(s.launcherUpdate)
+  else if(!s.busy&&!updatePanel.hidden)leaveUpdate()
 }
 function startUpdate(){
-  if(!state.latest||state.busy||state.checking||updateDialog.open)return
-  drawLauncherUpdate({phase:'prepare',cancellable:false})
+  if(!state.latest||state.busy||state.checking||!updatePanel.hidden)return
+  drawLauncherUpdate({phase:'prepare',cancellable:true})
   post('download')
 }
 function stopUpdate(){
-  if(!updateDialog.open||$('stop-update').disabled)return
+  if(updatePanel.hidden||$('stop-update').disabled)return
   stoppingUpdate=true
   $('stop-update').disabled=true
-  label('update-phase','正在取消下载')
-  $('update-phase').focus()
+  label('update-phase','正在取消更新')
+  label('update-hint','正在停止更新，当前版本将保留。')
+  $('update-phase').focus({preventScroll:true})
   post('cancel')
 }
 bind('upgrade',startUpdate);bind('apply-update',startUpdate)
 bind('home-update',startUpdate)
 bind('stop-update',stopUpdate)
-updateDialog.addEventListener('cancel',e=>{e.preventDefault();stopUpdate()})
 bind('refresh',()=>post('refresh'));bind('devices',()=>post('devices'));bind('limits',()=>post('limits'))
 bind('copy-device',()=>post('copy-device'))
 bind('recharge',()=>confirmAction('前往安全收银台？','请确认浏览器当前登录的是 '+(state.account.email||state.account.name||'同一个站内账号')+'。付款后返回启动器，将自动刷新余额。','打开收银台',()=>post('recharge'),true))
@@ -1322,16 +1404,20 @@ function drawRelay(s){
   const title=({expired:'授权已过期',revoked:'授权已失效',loading:'正在刷新账户…',offline:'暂时离线',error:'账户刷新失败',stale:'账户数据已过期'})[status]
   label('guide-title',pair?'核对本机配对码':title||(login?'登录 AI Whale':'正在连接 AI Whale'))
   const info=pair?'请核对同一次登录的配对码并确认。5 分钟内有效。':s.usage?.issue||
-    (login?'直接在此窗口输入中转站邮箱和密码，登录后核对配对码。':status==='loading'?'正在核对本机授权、余额和分组。':'暂时无法读取账户数据，请检查连接后刷新。')
+    (login?'可使用系统浏览器或在此窗口登录 AI Whale。登录后请核对本机配对码。':status==='loading'?'正在核对本机授权、余额和分组。':'暂时无法读取账户数据，请检查连接后刷新。')
   hide('guide-title',$('guide-title').textContent===titles.login)
   label('guide-info',info);$('guide-info').title=info
   hide('browser',!login);hide('internal',!pair)
-  label('browser',pair?'重新打开授权页 ↗':'使用系统浏览器 ↗')
+  label('browser',pair?'重新打开授权页 ↗':'使用浏览器登录 ↗')
   $('browser').disabled=s.busy&&!pair
   $('forget').disabled=!!s.busy||status==='loading'
   if(!a){
     $('primary').disabled=!!s.busy||status==='loading'
-    return [pair?'等待登录确认…':login?'在此窗口登录':status==='loading'?'正在刷新…':'刷新账户','每台电脑独立授权，可在网站随时撤销']
+    return [pair?'等待登录确认…':login?'使用浏览器登录':status==='loading'?'正在刷新…':'刷新账户','每台电脑独立授权，可在网站随时撤销']
+  }
+  if(needsTier(s)){
+    $('primary').disabled=!!s.busy
+    return ['启动 Codex','请先选择价格分组']
   }
   const ready=canApply(s)
   $('primary').disabled=!!s.busy||!ready
@@ -1501,9 +1587,17 @@ function drawHome(s){
   const selected=s.profiles.find(p=>p.id===selectedId(s))
   const info=selected?.summary||(!selected&&(!s.identity||s.identity.verified)?s.defaultSummary:null)
   const accountName=missingChoice(s)?'重新选择账号':selected?.title||'本机 Codex'
-  const groupName=group?levelNames[group.id]+' · '+groupRate(group):'选择分组'
+  const guide=needsTier(s)&&!s.busy
+  $('details').classList.toggle('wl-needs-tier',guide)
+  if(!guide)clearTierTip()
+  const groupName=group?levelNames[group.id]+' · '+groupRate(group):guide?'选择价格分组':'选择分组'
   const summary=!relay?[accountName,info?.plan].filter(Boolean).join(' · '):
     !a?'登录与授权':!freshUsage(s)?'刷新账户':groupName
+  const login=relay&&needsLogin(s)&&!s.code&&!s.shared?.pending
+  $('primary').toggleAttribute('data-browser-login',login)
+  hide('details',login)
+  hide('window-login',!login)
+  $('window-login').disabled=!!s.busy
   label('summary',summary)
   for(const badge of [$('option-icon'),$('wallet-icon')]){
     const icon=levelIcons[group?.id]
@@ -1511,7 +1605,7 @@ function drawHome(s){
     else delete badge.dataset.tier
     badge.replaceChildren(glyph(!relay?'user':icon||'cube'))
   }
-  $('details').title=relay&&a?'本机分组 · '+(group?.name||summary):relay?'登录与授权':'选择与管理账号'
+  $('details').title=guide?'':relay&&a?'本机分组 · '+(group?.name||summary):relay?'登录与授权':'选择与管理账号'
   hide('quick-add',relay||$('add').hidden)
   $('quick-add').disabled=$('add').disabled
   for(const id of ['quick-image','quick-toggle','wallet-image'])hide(id,!image)
@@ -1548,6 +1642,14 @@ function drawHome(s){
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||
      !state||$('main').hidden||document.querySelector('dialog[open],.wl-intro'))return
+  if(!updatePanel.hidden){
+    if(e.key==='Escape'){e.preventDefault();stopUpdate()}
+    return
+  }
+  if(e.key==='Escape'&&!$('tier-tip').hidden){
+    clearTierTip()
+    return
+  }
   if(e.key==='Escape'&&$('launch').hidden){
     if(e.target===$('recent-search')&&e.target.value)return
     page('launch')
@@ -1584,7 +1686,7 @@ function draw(){
   drawWallet(s)
   drawImage(s)
   if(!relay||!s.code)label('code','')
-  if($('main').hidden){endSheet();closeRecent();return}
+  if($('main').hidden){clearTierTip();endSheet();closeRecent();return}
   for(const id of ['direct','relay','primary','install','manage','add','official-login','limits','devices'])$(id).disabled=s.busy
   drawTools(s)
   hide('accounts',relay);hide('guide',!relay)
@@ -1608,14 +1710,21 @@ function draw(){
   label('launch-label',action)
   const critical=s.shared?.pending||s.shared?.mode==='external'||missingChoice(s)&&!relay||
     relay&&s.account&&!needsLogin(s)&&!canApply(s)
-  label('message',critical?hint:'')
-  $('message').title=$('primary').title=hint
+  const guide=needsTier(s)
+  label('message',critical&&!guide?hint:'')
+  $('message').title=hint
+  $('primary').title=guide?'':hint
   drawHome(s)
 }
 bind('primary',()=>{
+  if(!updatePanel.hidden)return
   if(state.shared?.pending){page('history');return}
   const relay=state.mode==='relay'
-  if(relay && (needsLogin(state)||!state.account)){post(needsLogin(state)?'login':'refresh');return}
+  if(relay && (needsLogin(state)||!state.account)){post(needsLogin(state)?'login-browser':'refresh');return}
+  if(needsTier(state)){
+    if(!state.busy)guideTier()
+    return
+  }
   if(relay&&!canApply(state))return
   if(!state.version||state.programChoiceRequired){installer();return}
   post('launch',relay&&imageSelectable(state)&&imageDefault(state.image)?'image-auto':'')
@@ -1670,7 +1779,7 @@ bridge.addEventListener('message',e=>{
     state.packageProgress=data
     showProgress(data)
   }
-  if(type==='launcher-update'&&state?.busy&&updateDialog.open){
+  if(type==='launcher-update'&&state?.busy&&!updatePanel.hidden){
     state.launcherUpdate=data
     drawLauncherUpdate(data)
   }

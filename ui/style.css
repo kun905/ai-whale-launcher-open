@@ -524,7 +524,6 @@ button:enabled{transition:box-shadow .14s}
 .wl-intro::before{content:"";position:absolute;inset:0;background:var(--bg);opacity:var(--veil,1)}
 .wl-intro>div{position:relative;width:min(280px,54vw,54vh);aspect-ratio:1}
 .wl-intro svg{display:block}
-.wl-logo{display:block;width:34px;height:34px;flex:none}.wl-logo svg{display:block;width:100%;height:100%}
 #wl-banner{flex:1;min-width:0}
 #wl-upgrade,#wl-update{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #wl-upgrade{display:grid;gap:2px;color:var(--brand);font-weight:600}
@@ -646,16 +645,6 @@ dialog p{font-size:14px;color:var(--dim);line-height:1.7;margin-block:13px 18px}
 }
 dialog:where(:not(#wl-sheet)) div{display:flex;justify-content:flex-end;gap:12px;align-items:center}
 dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
-#wl-launcher-update{width:min(398px,92%);padding:24px}
-#wl-launcher-update header{display:flex;align-items:center;gap:11px;font-size:14px;font-weight:600}
-#wl-update-target{display:block;margin-top:2px;font-size:12px;color:var(--dim);font-weight:400}
-#wl-launcher-update .wl-meter-head{margin:24px 0 12px}
-#wl-update-phase{outline:none}
-#wl-update-percent{font-size:17px;color:var(--brand)}
-#wl-update-meter{height:8px}
-#wl-launcher-update .wl-spread{margin-top:10px;min-height:34px;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
-#wl-stop-update{font-size:12px;color:var(--ink);padding:7px 11px}
-#wl-update-hint{margin:14px 0 0;border-top:1px solid var(--line);padding-top:14px;font-size:13px;line-height:1.55}
 #wl-switch-head{margin-bottom:10px;font-weight:600;color:var(--brand)}
 #wl-switch-phase{display:inline-flex;align-items:center;gap:7px}
 #wl-switch-phase:before{content:"";width:11px;height:11px;border-radius:50%;border:2px solid var(--edge);border-top-color:currentColor;border-right-color:currentColor;animation:wl-rotate 1s linear infinite}
@@ -765,23 +754,45 @@ dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
 }
 #wl-home-update>svg{width:42px;height:42px;padding:9px;background:#ffffff21;border-radius:12px;flex:none}
 #wl-tide{
- position:absolute;inset:0 0 0 32%;pointer-events:none;z-index:-1;overflow:hidden;
- mask-image:linear-gradient(90deg,transparent,#000 29%,#000 72%,#0006);
- background:radial-gradient(ellipse at 54% 95%,#23ddc655,transparent 62%);
+ position:absolute;inset:0;pointer-events:none;z-index:-1;overflow:hidden;
+ background:radial-gradient(ellipse 33% 96% at 67% 75%,#098ed966,transparent);
+ mask-image:linear-gradient(90deg,#0002 4%,#0006 39%,#000 56% 75%,#0005 85%);
 }
-#wl-tide svg{position:absolute;inset:0;width:200%;height:100%;animation:wl-tide 8s linear infinite}
-#wl-tide svg+svg{animation-direction:reverse;animation-duration:16s;animation-delay:-5s}
+#wl-tide .wl-current{
+ position:absolute;left:12%;width:104%;height:100%;top:0;
+ mask-image:linear-gradient(90deg,transparent,#000 35%);
+ animation:wl-current 12s ease-in-out infinite
+}
+@keyframes wl-current{
+ 0%,100%{transform:translate(-7%,2%)}
+ 50%{transform:translate(6%,-4%)}
+}
+#wl-tide .wl-current path:nth-child(odd){animation:wl-ripple 6s ease-in-out infinite alternate}
+@keyframes wl-ripple{from{transform:translateY(-2px)}to{transform:translateY(3px)}}
+#wl-tide svg:first-child{
+ position:absolute;z-index:1;left:65%;top:50%;height:94%;width:auto;aspect-ratio:1.75;overflow:hidden;
+ opacity:.51;transform:translate(-50%,-50%);animation:wl-swim 12s ease-in-out infinite
+}
+#wl-tide g{animation:wl-tail 2.4s steps(16) infinite}
 #wl-tide i{
- position:absolute;width:var(--size);height:var(--size);border-radius:50%;opacity:.68;
- background:#dbfff7;box-shadow:0 0 5px 1px #80ffef88;animation:wl-spark 4s ease-in-out infinite;
+ position:absolute;width:var(--size);height:var(--size);opacity:.36;
+ background:#2996ee;animation:wl-spark 6s linear infinite
 }
-#wl-tide i:nth-of-type(odd){animation-duration:8s;background:#9ffaff}
-#wl-home-update:disabled #wl-tide>*{animation-play-state:paused}
-@keyframes wl-tide{to{transform:translateX(-50%)}}
+#wl-tide i:nth-of-type(odd){animation-duration:12s;background:#51d4ff}
+#wl-tide i:nth-of-type(4n+1){background:#2486ed;animation-duration:12s;--glint:.28}
+#wl-tide i:nth-of-type(7n){background:#83ecff;--glint:.6}
+#wl-home-update:disabled #wl-tide *{animation-play-state:paused}
+@keyframes wl-tail{to{transform:translateY(-1600%)}}
+@keyframes wl-swim{
+ 0%,100%{transform:translate(-40%,-50%);opacity:.43}
+ 28%{transform:translate(-51%,-55%);opacity:.56}
+ 55%{transform:translate(-60%,-47%);opacity:.48}
+ 78%{transform:translate(-49%,-52%);opacity:.31}
+}
 @keyframes wl-spark{
- 0%{transform:translate(-15px,16px) scale(.4);opacity:0}
- 45%{opacity:1}
- 100%{transform:translate(16px,-24px) scale(1.2);opacity:0}
+ 0%{transform:translate(-16px,7px);opacity:0}
+ 45%{opacity:var(--glint,.43)}
+ 100%{transform:translate(38px,-10px);opacity:0}
 }
 .wl-release-copy{display:grid;gap:3px;min-width:0}
 .wl-release-copy strong{font-size:17px;line-height:1.35;font-weight:650}
@@ -802,7 +813,7 @@ dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}
  #wl-home-update{padding:7px 10px;border-radius:10px;gap:6px}
  #wl-home-detail,.wl-release-action span{display:none}
  #wl-home-update>svg{width:22px;height:22px;padding:3px;background:transparent}
- #wl-tide{left:40%}
+ #wl-tide svg:first-child{left:64%}
  #wl-tide i:nth-of-type(3n){display:none}
  #wl-home-update:focus-visible{outline-offset:0}
  .wl-release-copy strong{font-size:13px}
@@ -1049,11 +1060,34 @@ body{
 #wl-main #wl-primary:hover:enabled{filter:brightness(1.07);box-shadow:0 4px 12px #0002}
 #wl-primary:disabled{opacity:.55}
 #wl-primary svg{width:19px;height:19px}
+#wl-primary:not([data-browser-login]) #wl-browser-icon,#wl-primary[data-browser-login] #wl-play-icon{display:none}
 #wl-primary kbd{position:absolute;right:17px;opacity:.35;font:15px/20px "Segoe UI",sans-serif;border:1px solid;border-radius:6px;padding:0 4px}
 #wl-primary:disabled kbd{display:none}
 #wl-quick{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:10px;height:44px}
 #wl-quick button{height:34px;padding:0 9px;gap:7px;white-space:nowrap}
-#wl-quick #wl-details{min-width:0}
+#wl-quick #wl-details{min-width:0;position:relative}
+#wl-quick #wl-details.wl-needs-tier{color:var(--brand);font-weight:600;background:var(--tint)}
+#wl-quick #wl-details[aria-describedby]{
+ outline:2px solid var(--brand);outline-offset:1px;
+ box-shadow:0 0 0 6px color-mix(in srgb,var(--brand) 12%,transparent);
+ animation:wl-tier-pulse .85s ease-out 2
+}
+#wl-tier-tip{
+ position:absolute;top:calc(100% + 12px);left:0;z-index:2;
+ padding:9px 13px;border-radius:10px;line-height:18px;font-size:13px;font-weight:500;
+ background:light-dark(#096bc3,#93d7ff);color:light-dark(white,#0a2841);
+ box-shadow:0 4px 16px var(--shade);animation:wl-tip-in .2s ease-out
+}
+#wl-tier-tip:before{content:"";position:absolute;left:59px;top:-5px;width:10px;height:10px;
+ background:inherit;transform:rotate(45deg);border-radius:2px}
+#wl-quick:has(#wl-quick-image[hidden]) #wl-tier-tip{left:50%;translate:-50% 0}
+#wl-quick:has(#wl-quick-image[hidden]) #wl-tier-tip:before{left:calc(50% - 5px)}
+@keyframes wl-tier-pulse{to{box-shadow:0 0 0 13px transparent}}
+@keyframes wl-tip-in{from{opacity:0;transform:translateY(-4px)}}
+@media(max-height:600px){
+ #wl-tier-tip{top:calc(100% + 9px);padding:5px 10px;font-size:12px}
+ #wl-main #wl-launch:has(.wl-needs-tier){padding-bottom:38px}
+}
 #wl-summary{overflow:hidden;text-overflow:ellipsis}
 #wl-quick :is(#wl-details,#wl-quick-image)>svg:last-child{height:14px;width:14px}
 #wl-quick :is(#wl-quick-add,#wl-quick-image){position:relative;margin-left:10px}
@@ -1255,7 +1289,68 @@ button.wl-item[aria-pressed=true],button.wl-item[aria-pressed=true]:hover{box-sh
  #wl-bottom #wl-upgrade-target:has(+ #wl-upgrade-beta:not([hidden])){display:none}
  #wl-bottom #wl-account-balance{padding-left:5px;font-size:12px}
 }
-@media(prefers-reduced-motion:reduce){
- #wl-update-meter::-webkit-progress-value{transition:none}
+/* Launch and update share one stage. Keep the same header and footer space. */
+#wl-main[data-updating] :is(#wl-nav,#wl-bottom){visibility:hidden}
+#wl-main[data-updating] #wl-launch{padding:0 0 18px}
+#wl-main[data-updating] .wl-hub{width:min(406px,100%)}
+#wl-main[data-updating] .wl-hub>:not(#wl-stage,#wl-launcher-update){display:none}
+#wl-main[data-updating] #wl-stage{margin:0 auto clamp(4px,1.5vh,16px)}
+#wl-main[data-updating] #wl-mascot{
+ width:clamp(138px,31vh,248px);cursor:default;pointer-events:none;
+ animation:wl-zoom-in .32s var(--motion-ease) both
 }
+#wl-launcher-update{width:100%;font-variant-numeric:tabular-nums;animation:wl-meter-in .26s ease-out both}
+.wl-transfer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:11px 18px}
+.wl-transfer>*{grid-column:1}
+#wl-update-phase{margin:0;font-size:17px;font-weight:600;line-height:24px;color:var(--ink);outline:none}
+#wl-update-percent{font-size:19px;line-height:24px;font-weight:600;color:var(--brand)}
+#wl-update-meter{
+ height:10px;border-radius:3px;background:light-dark(#dfe6ef,#333841);
+ mask:repeating-linear-gradient(90deg,#000 0 calc(100% / 32 - 2px),transparent calc(100% / 32 - 2px) calc(100% / 32))
+}
+#wl-update-meter::-webkit-progress-bar{background:transparent}
+#wl-update-meter::-webkit-progress-value{
+ background:linear-gradient(90deg,#1769d1,#1197ed 54%,#13cedb);border-radius:1px;transition:width .24s ease-out
+}
+#wl-update-meter:indeterminate::-webkit-progress-bar{
+ background:linear-gradient(90deg,transparent 25%,var(--on) 47%,#1bcce7 52%,transparent 75%) 100% 0/235% 100%;
+ animation:wl-wait 1.55s linear infinite
+}
+.wl-transfer-info{display:flex;justify-content:space-between;gap:6px;align-items:center;font-size:12px;color:var(--dim);line-height:18px}
+#wl-update-target{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#wl-update-bytes{white-space:nowrap}
+#wl-stop-update{
+ grid-area:1/2/4/3;justify-self:end;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+ height:36px;padding:0 13px;border:1px solid var(--edge);border-radius:12px;color:var(--ink);
+ font-size:13px;background:var(--soft);white-space:nowrap
+}
+#wl-stop-update .wl-glyph{width:15px;height:15px}
+#wl-stop-update:enabled:hover{background:var(--tint);color:var(--brand);border-color:var(--brand)}
+#wl-stop-update:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+/* Keep the track aligned with the whale and steady when cancellation ends. */
+@media(min-width:580px){
+ #wl-main[data-updating] .wl-hub{width:min(550px,100%)}
+ #wl-main[data-updating] #wl-stage{width:350px}
+ #wl-launcher-update{padding-inline:100px}
+ .wl-transfer{position:relative;grid-template-columns:100%;column-gap:0}
+ #wl-stop-update{position:absolute;left:calc(100% + 18px);top:50%;transform:translateY(-50%);grid-area:auto}
+ .wl-transfer-info{font-size:13px}
+}
+@media(max-width:579px){
+ .wl-transfer:has(#wl-stop-update[hidden]){grid-template-columns:100%;column-gap:0}
+}
+#wl-update-hint{margin:22px 0 0;line-height:20px;font-size:13px;text-align:center;color:var(--dim)}
+@keyframes wl-zoom-in{from{transform:translateY(-12px) scale(.82)}to{transform:none}}
+@keyframes wl-meter-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(max-width:480px){
+ .wl-transfer{column-gap:12px}
+ #wl-stop-update{padding-inline:10px}
+ .wl-transfer-info{font-size:11px}
+}
+@media(max-height:550px){
+ #wl-main[data-updating] #wl-launch{padding-bottom:8px}
+ #wl-update-hint{margin-top:14px;font-size:12px}
+}
+.wl-still #wl-update-meter::-webkit-progress-value{transition:none}
+.wl-still #wl-update-meter:indeterminate::-webkit-progress-bar{animation:none;background-position:50% 0}
 .wl-still *,.wl-still *:before,.wl-still *:after{animation:none!important;transition:none!important}

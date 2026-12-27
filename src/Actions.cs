@@ -512,17 +512,25 @@ namespace AIWhale {
                 launcherUpdate=new Updates.ProgressInfo("prepare");
                 Render();
                 IProgress<Updates.ProgressInfo> progress=new Progress<Updates.ProgressInfo>(step=>{
-                    if(updateTask!=stop || IsDisposed)return;
+                    if(updateTask!=stop || IsDisposed || !launcherUpdate.cancellable || stop.IsCancellationRequested)return;
                     launcherUpdate=step;
                     Send("launcher-update",step);
                 });
                 try{
-                    await Task.Run(()=>{
-                        string destination=UpdateTarget.Destination(exe,portable);
-                        var folder=Updates.Download(tag,portable,stop.Token,progress.Report);
-                        stop.Token.ThrowIfCancellationRequested();
-                        UpdateHandoff.Start(folder,tag,portable,destination,stop.Token);
+                    string destination=null;
+                    string folder=await Task.Run(()=>{
+                        destination=UpdateTarget.Destination(exe,portable);
+                        return Updates.Download(tag,portable,stop.Token,progress.Report);
                     });
+                    // Change the cancellation boundary on the same UI thread which
+                    // receives Cancel. A cancelled download must never start the worker.
+                    if(stop.IsCancellationRequested){
+                        await Task.Run(()=>Updates.DiscardDownload(folder,tag,portable));
+                        throw new OperationCanceledException(stop.Token);
+                    }
+                    launcherUpdate=new Updates.ProgressInfo("install");
+                    Send("launcher-update",launcherUpdate);
+                    await Task.Run(()=>UpdateHandoff.Start(folder,tag,portable,destination,stop.Token));
                     launcherUpdate=new Updates.ProgressInfo("restart");
                     Send("launcher-update",launcherUpdate);
                     await Task.Delay(450);

@@ -6,7 +6,7 @@ const WhaleMotion = (() => {
     loading:['加载',1200,'波峰从左向右传递，适合等待接口响应。'],
     launch:['启动',1050,'收鳍蓄力，向上跃起，落回原位。'],
     thinking:['思考',2800,'视线左右移动，双鳍缓慢交替。'],
-    download:['下载',1400,'蓝青色马赛克按下载进度依次填满五根条纹。'],
+    download:['下载',1400,'蓝青色马赛克从左向右逐块生长。'],
     image:['生成图片',2000,'双眼亮起蓝青色方块，两颗像素星依次闪现。'],
     success:['完成',960,'轻跳一次，眯眼，右上角逐格拼出对勾。'],
     error:['出错',720,'短暂摇头，右侧出现提示，等待用户处理。'],
@@ -68,7 +68,7 @@ const WhaleMotion = (() => {
       }
     }
   }
-  // Keep the mascot, update dialog and preview paint servers independent.
+  // Keep independent SVG paint servers for each mounted whale.
   function accents(svg,light){
     const id='ocean'+(++mosaicId),defs=element(svg,'defs')
     const pattern=(suffix,step,grid)=>{
@@ -79,7 +79,6 @@ const WhaleMotion = (() => {
       }))
       return 'url(#'+name+')'
     }
-    const download=pattern('Bars',48,['456','567','675','578','687','765','654','545'])
     const eyes=pattern('Eyes',30,light?['45','56','65','34']:['78','69','87','98'])
     const stars=element(svg,'g')
     for(const [x,y,step] of [[749,198,32],[866,287,21]]){
@@ -92,7 +91,7 @@ const WhaleMotion = (() => {
     ;[2,3,4,3,2,1,0].forEach((j,i)=>{
       element(check,'rect',{x:670+i*28,y:139+j*28,width:43,height:43,fill:ocean[[5,6,7,6,5,7,8][i]]})
     })
-    return {download,eyes,stars,check}
+    return {eyes,stars,check}
   }
   function ease(t){t=clamp(t);return t*t*(3-2*t)}
   function terminal(root,paper,bars,eyes){
@@ -209,6 +208,83 @@ const WhaleMotion = (() => {
       }
     }
   }
+  // The five stripes are only masks. Every square has its own arrival time.
+  // Put each layer directly above its stripe and below the eyes.
+  function downloadTiles(svg,bars){
+    const defs=element(svg,'defs'),cells=[],layers=[]
+    const palette=['#1553b7','#1868d7','#187ded','#1096ee','#09a9e7','#09bedc','#0cd1d4','#50e6e1']
+    bars.forEach((bar,b)=>{
+      const id='fill'+(++mosaicId)
+      const clip=element(defs,'clipPath',{id})
+      const shape=bar.cloneNode(false)
+      shape.removeAttribute('transform')
+      shape.removeAttribute('style')
+      shape.removeAttribute('fill')
+      clip.append(shape)
+      const layer=element(bar.parentNode,'g',{'clip-path':'url(#'+id+')','data-mosaic':b})
+      bar.after(layer)
+      layers.push(layer)
+      const x=+bar.getAttribute('x'),y=+bar.getAttribute('y'),h=+bar.getAttribute('height')
+      const step=+bar.getAttribute('width')/3,count=Math.ceil(h/step)
+      for(let col=0;col<3;col++)for(let row=0;row<count;row++){
+        const i=3*b+col,j=row-Math.floor(count/2)
+        const seed=((i*19+row*13+i*row*7)%29)/29
+        // A wavy leading edge, with the middle of each stripe advancing first.
+        const rank=i+Math.abs(j+Math.sin(i*.68)*1.6)*.32+seed*1.15
+        const tone=Math.max(0,Math.min(7,Math.round(.7+i*.31+j*.13+3.6*(seed-.5))))
+        const cx=x+step*(col+.5),cy=y+h/2+step*(row+.5-count/2)
+        const node=element(layer,'rect',{x:cx-step/2-.4,y:cy-step/2-.4,
+          width:step+.8,height:step+.8,fill:palette[tone],visibility:'hidden'})
+        cells.push({node,rank,cx,cy,color:palette[tone],size:0})
+      }
+    })
+    cells.sort((a,b)=>a.rank-b.rank)
+    let target=0,settled=0,until=0
+    function paint(cell,k){
+      if(cell.size===k)return
+      const {node,cx,cy,color}=cell
+      cell.size=k
+      node.setAttribute('visibility',k?'visible':'hidden')
+      if(k===1||k===0){
+        node.removeAttribute('transform')
+        node.setAttribute('fill',color)
+      }else{
+        node.setAttribute('transform',around(cx,cy,0,k))
+        node.setAttribute('fill',k<.8?'#68f7ef':color)
+      }
+    }
+    return (progress,ms,still)=>{
+      if(progress===null){
+        for(const layer of layers)layer.style.display='none'
+        for(let i=0;i<target;i++)paint(cells[i],0)
+        target=settled=until=0
+        return
+      }
+      const count=Math.floor(clamp(progress)*cells.length)
+      if(!target)for(const layer of layers)layer.style.display=''
+      if(count<target){
+        for(let i=count;i<target;i++)paint(cells[i],0)
+        settled=Math.min(settled,count)
+        until=ms
+      }
+      if(count>target){
+        // Network reports can jump straight from 0 to 100. Bound the cascade
+        // so even a burst catches up during the final restart transition.
+        const start=Math.max(ms,until),end=Math.min(ms+255,start+(count-target-1)*13)
+        for(let i=target;i<count;i++){
+          cells[i].at=start+(end-start)*(i-target)/Math.max(1,count-target-1)
+        }
+        until=end
+      }
+      target=count
+      for(let i=settled;i<target;i++){
+        const cell=cells[i],k=still?1:ease((ms-cell.at)/128)
+        if(!k)break
+        paint(cell,k)
+        if(k===1)settled=i+1
+      }
+    }
+  }
   function mount(host){
     host.innerHTML=original
     const svg=host.firstElementChild, root=svg.firstElementChild
@@ -224,7 +300,7 @@ const WhaleMotion = (() => {
     svg.insertAdjacentHTML('beforeend','<g fill="#ed7049"><rect x="759" y="138" width="42" height="122" rx="21"/><circle cx="780" cy="308" r="23"/></g>')
     const warn=svg.lastElementChild
     const paint=accents(svg,light),{stars,check}=paint
-    let morph,spray
+    let morph,spray,tiles,downloading=false
     return function frame(state='idle',ms=0,progress=0,reduced=false,gesture=null){
       const duration=states[state][1]
       const t=reduced?1:once.has(state)?clamp(ms/duration):(ms%duration)/duration
@@ -294,8 +370,16 @@ const WhaleMotion = (() => {
       tail.setAttribute('transform','translate(0 '+delay+') '+around(377,375,wag)+' '+base)
       bars.forEach((bar,i)=>{
         bar.setAttribute('transform','translate(0 '+wave(i)+')')
-        bar.setAttribute('fill',state==='download'&&i<Math.floor(clamp(progress)*5)?paint.download:ink)
+        bar.setAttribute('fill',ink)
       })
+      if(state==='download'){
+        if(!tiles)tiles=downloadTiles(svg,bars)
+        tiles(progress,ms,reduced)
+        downloading=true
+      }else if(downloading){
+        tiles(null,ms,reduced)
+        downloading=false
+      }
       eyes.forEach((eye,i)=>{
         eye.setAttribute('fill',state==='image'?paint.eyes:paper)
         const height=gesture?.side===(i?1:-1)?blink*(1-.91*wink):blink
@@ -419,8 +503,8 @@ function createAccountMark(host){
    group.setAttribute('transform','translate(500 518) rotate('+turn+') scale('+scale+') translate(-500 -518)')
    threads.forEach(fn=>fn(t))
  }
- return (state,ms,reduced,phase,gesture)=>{
-   paint(state,ms,0,reduced,gesture)
+ return (state,ms,reduced,phase,gesture,progress=0)=>{
+   paint(state,ms,progress,reduced,gesture)
    setShape(phase)
    flecks.style.opacity=String(1-ease(phase,.05,.6))
  }
@@ -442,13 +526,16 @@ function connectWhaleLogo(){
   let drawAccount,phase=0,goal,lastMorph=0
   const changeTime=920
   let disabled=false,busy=false
-  const update=document.querySelector('#wl-launcher-update .wl-logo')
-  let drawUpdate,theme,mode='',start=0,request=0,last=-100
-  let updateMode='loading',progress=0,normal='idle',timer,previous,launchUntil=0
+  let theme,mode='',start=0,request=0,last=-100
+  let updating=false,progress=null,normal='idle',timer,previous,launchUntil=0
   function schedule(){
     if(!request&&!document.hidden)request=requestAnimationFrame(tick)
   }
   function renderMascot(now){
+    if(updating){
+      drawAccount(progress===null?'loading':'download',now,disabled,0,null,progress)
+      return
+    }
     // Keep the completed official mark still outside its short tap response.
     const gesture=play.read(now,phase!==goal)
     const state=phase===0&&!gesture?mode||'idle':'idle'
@@ -457,10 +544,9 @@ function connectWhaleLogo(){
   function tick(now){
     request=0
     if(document.hidden||!drawAccount)return
-    const active=update.closest('dialog').open
     const still=disabled
-    if(active){
-      if(now-last>=40||still){last=now;drawUpdate(updateMode,now,progress,still)}
+    if(updating){
+      if(now-last>=25||still){last=now;renderMascot(now)}
     }else if(!intro&&mascot.offsetWidth&&(now-last>=40||still||phase!==goal||mascot.dataset.reaction)){
       const dt=Math.max(0,now-lastMorph)
       phase=still?goal:phase+Math.sign(goal-phase)*Math.min(Math.abs(goal-phase),dt/changeTime)
@@ -468,9 +554,10 @@ function connectWhaleLogo(){
       last=now
     }
     lastMorph=now
-    if(!still&&(active||(!intro&&mascot.offsetWidth&&(phase!==1||goal!==1||mascot.dataset.reaction))))schedule()
+    if(!still&&(updating||(!intro&&mascot.offsetWidth&&(phase!==1||goal!==1||mascot.dataset.reaction))))schedule()
   }
   function show(next){
+    if(updating)return
     if(next!==mode){mode=next;start=performance.now();mascot.dataset.motion=next}
     last=-100
     schedule()
@@ -568,8 +655,7 @@ function connectWhaleLogo(){
     const next=s.dark?'dark':'light'
     if(theme!==next){
       finishIntro()
-      theme=update.dataset.theme=next
-      drawUpdate=WhaleMotion.mount(update)
+      theme=next
       mascot.dataset.theme=theme
       drawAccount=createAccountMark(mascot)
     }
@@ -589,16 +675,29 @@ function connectWhaleLogo(){
     if(previous!==undefined&&previous!==result&&['failed','partial','done'].includes(result)){
       once(result==='done'?'success':'error')
     }else if(performance.now()>=launchUntil)show(normal)
-    if(!started){started=true;playIntro()}
+    if(!started){started=true;if(!s.launcherUpdate)playIntro()}
     previous=result
     schedule()
   }
   document.addEventListener('visibilitychange',schedule)
-  update.closest('dialog').addEventListener('close',schedule)
   return {sync,respond:name=>{if(!disabled&&goal===0)once(name)},launch:()=>once('launch'),meter(value){
-    progress=value??0
-    updateMode=value==null?'loading':'download'
-    update.dataset.motion=updateMode
+    if(!updating){
+      finishIntro()
+      play.stop()
+      clearTimeout(timer)
+      launchUntil=0
+      updating=true
+    }
+    progress=value
+    mascot.dataset.motion=value===null?'loading':'download'
+    last=-100
     schedule()
+  },endMeter(){
+    updating=false
+    progress=null
+    phase=goal
+    mode=''
+    show(normal)
+    renderMascot(performance.now())
   }}
 }

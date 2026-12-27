@@ -150,12 +150,10 @@ $install=$install.Substring(0,$install.IndexOf('        static Registration Read
 $install=$install.Substring(0,$install.IndexOf('        static void RestoreVersion('))+'        static void RestoreVersion(string f,string p,string v){throw new IOException();}'+[Environment]::NewLine+$install.Substring($install.IndexOf('        static void Install('))
 if($install.Contains('RegistryKey') -or $install.Contains('Registry.')){throw 'Unexpected registry code in fixture'}
 Write-FixtureSource 'InstalledUpdate.cs' $install
-$worker=[IO.File]::ReadAllText((Resolve-Path 'src/UpdateWorker.cs')).Replace('StartPosition=FormStartPosition.CenterScreen','ShowInTaskbar=false,Location=new Point(-9000,-9000),StartPosition=FormStartPosition.Manual')
-Write-FixtureSource 'UpdateWorker.cs' $worker
 $files=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Security.dll','/r:System.IO.Compression.dll',
     '/r:System.Web.Extensions.dll',"/resource:$root\public.xml,publicKey",'/win32manifest:resources\app.manifest',
     "$root\Build.cs","$root\Common.cs","$root\UpdateTarget.cs","$root\InstalledUpdate.cs",'src\Updates.cs')
-Build-FixtureProgram "$root\worker.exe" (@('/target:winexe')+$files+@("$root\UpdateWorker.cs",'src\PortableUpdate.cs'))
+Build-FixtureProgram "$root\worker.exe" (@('/target:winexe')+$files+@('src\UpdateWorker.cs','src\PortableUpdate.cs'))
 Build-FixtureProgram "$root\parent.exe" (@('/target:exe',"/resource:$root\worker.exe,updater")+$files+@("$root\Host.cs",'src\UpdateHandoff.cs'))
 $old=(Get-FileHash "$root\parent.exe").Hash.ToLower()
 $new=(Get-FileHash "$release\AIWhaleLauncher.exe").Hash
