@@ -1046,13 +1046,13 @@ body{
  content:"";position:absolute;left:4px;inset-block:4px;width:calc(50% - 4px);background:var(--active);
  border-radius:12px;box-shadow:0 1px 4px #0002,inset 0 0 0 1px var(--line);transition:transform .34s cubic-bezier(.2,.78,.14,1)
 }
-#wl-launch .tp-tabs:has(#wl-relay[aria-pressed=true]):before{transform:translateX(100%)}
+#wl-launch .tp-tabs:has(#wl-direct[aria-pressed=true]):before{transform:translateX(100%)}
 #wl-launch .tp-tabs button{
  z-index:1;justify-content:center;padding:0;height:41px;color:var(--dim);font-size:14px;
  background:none;border:0;border-radius:11px;gap:8px
 }
 #wl-launch .tp-tabs button:is([aria-pressed=true],:hover){color:var(--ink)}
-#wl-launch .tp-tabs .wl-glyph,#wl-quick .wl-glyph{width:17px;height:17px}
+#wl-launch .tp-tabs button svg,#wl-quick .wl-glyph{width:17px;height:17px}
 #wl-main #wl-primary{
  width:100%;position:relative;margin-top:14px;height:54px;border-radius:16px;font-size:16px;gap:10px;
  justify-content:center;background:var(--plain);color:var(--reverse);font-weight:600;letter-spacing:.1px

@@ -281,14 +281,22 @@ internal static class Packaged {
             var view=form.Controls[0];
             var tick=new Timer{Interval=550};
             var count=0;
-            bool ok=false;
+            bool ok=false,firstRelay=false;
             tick.Tick+=async (s,e)=>{
                 tick.Stop();
                 try{
                     var core=view.GetType().GetProperty("CoreWebView2").GetValue(view,null);
                     if(core!=null){
                         Func<string,Task<string>> js=x=>(Task<string>)core.GetType().GetMethod("ExecuteScriptAsync").Invoke(core,new object[]{x});
-                        if(await js("!!document.querySelector('#wl-list .wl-profile:enabled')")=="true"){
+                        if(!firstRelay){
+                            firstRelay=await js("(()=>{const f=x=>document.getElementById('wl-'+x);"+
+                                "if(!f('relay')||!f('relay').offsetWidth||f('direct').disabled||f('relay').getAttribute('aria-pressed')!=='true'||"+
+                                "f('launch-label').textContent!=='使用浏览器登录'||f('relay').offsetLeft>=f('direct').offsetLeft)return false;"+
+                                "f('direct').click();return true})()")=="true";
+                            if(firstRelay)Console.WriteLine("First launch AI Whale left, manually select official right PASS");
+                        }else if(await js("!!document.querySelector('#wl-list .wl-profile:enabled')")=="true"){
+                            bool firstDark=await js("document.getElementById('wl-app').dataset.theme==='dark' && document.documentElement.classList.contains('dark')")=="true";
+                            Console.WriteLine("First launch dark theme "+(firstDark?"PASS":"FAIL"));
                             var checkedProgram=await js("(()=>{const f=x=>document.getElementById('wl-'+x);"+
                                 "if(f('program').hidden||!f('route').textContent.includes('官方'))return false;"+
                                 "f('install').click();const row=f('program-list').querySelector('.wl-program-row[data-status=active]');"+
@@ -298,7 +306,7 @@ internal static class Packaged {
                             Console.WriteLine("first-group guidance, home mascot, colored tiers, image models and account sheets WebView2 "+(sheets?"PASS":"FAIL"));
                             await js("document.getElementById('wl-theme').click();document.getElementById('wl-open-tools').click()");
                             await Task.Delay(250);
-                            ok=sheets && checkedProgram=="true" && await js("document.getElementById('wl-app').dataset.theme==='dark' && !document.getElementById('wl-tools').hidden && document.getElementById('wl-open-history')!==null && !!document.getElementById('wl-shared-restore')")=="true";
+                            ok=firstDark && sheets && checkedProgram=="true" && await js("document.getElementById('wl-app').dataset.theme==='light' && !document.getElementById('wl-tools').hidden && document.getElementById('wl-open-history')!==null && !!document.getElementById('wl-shared-restore')")=="true";
                             if(ok){
                                 ok=await UpdateProgress(form,js);
                                 Console.WriteLine("inline launcher update, whale mosaic at 50 percent and native cancel WebView2 "+(ok?"PASS":"FAIL"));

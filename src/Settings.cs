@@ -55,7 +55,7 @@ namespace AIWhale {
         }
         internal static Preferences Load() {
             string path=IO.Data("prefs.dpapi");
-            if (!File.Exists(path)) return new Preferences();
+            if (!File.Exists(path)) return new Preferences{dark=true,mode="relay"};
             Preferences prefs;
             try { prefs=IO.Parse<Preferences>(IO.Utf8.GetString(IO.Unprotect(path))); }
             catch(CryptographicException){

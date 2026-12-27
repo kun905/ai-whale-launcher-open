@@ -451,6 +451,8 @@ function createAccountMark(host){
  const ring=curve([0,0],241,-71*pi/180,-117*pi/180)
  ring.push(rotate([241,0],-121*pi/180),rotate([241,0],-124*pi/180))
  const point=(pair,rotation,unit)=>{const [x,y]=rotate(pair,rotation);return [500+x*unit,518+y*unit/.9862244501328109]}
+ const tab=document.querySelector('#wl-direct svg')
+ const pathData=pts=>'M'+pts[0]+' C'+pts.slice(1,7).join(' ')+' L'+pts[7]+' '+pts[8]
  const threads=[null,b3,b4,b2,b1,b0].map((bar,i)=>{
    const path=document.createElementNS(ns,'path')
    group.append(path)
@@ -462,11 +464,18 @@ function createAccountMark(host){
    const line=[0,.11,.22,.33,.44,.55,.66,.84,1].map(f=>[x,mix(top,bottom,flipped?1-f:f)])
    const arc=ring.map(p=>point(p,i*pi/3,1))
    const knot=petal.map(p=>point(p,i*pi/3,39))
+   // Use the final geometry of the mascot transition for the small account icon.
+   if(tab && !tab.children[i]){
+     const mark=document.createElementNS(ns,'path')
+     mark.setAttribute('d',pathData(knot.map(pair=>pair.join(' '))))
+     mark.setAttribute('stroke-width','51')
+     tab.append(mark)
+   }
    return t=>{
      const drift=ease(t,.085,.49),weave=ease(t,.315,.96)
      const pts=line.map((pair,j)=>pair.map((n,k)=>mix(mix(n,arc[j][k],drift),knot[j][k],weave)).map(n=>n.toFixed(2)).join(' '))
      path.setAttribute('stroke-width',mix(mix(width,62,i?drift:ease(t,.04,.33)),43,weave))
-     path.setAttribute('d','M'+pts[0]+' C'+pts.slice(1,7).join(' ')+' L'+pts[7]+' '+pts[8])
+     path.setAttribute('d',pathData(pts))
    }
  })
  const shells=new Map()

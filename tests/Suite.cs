@@ -497,6 +497,14 @@ namespace AIWhale {
                 HistorySources.DefaultRoots=()=>new string[0];
                 Directory.CreateDirectory(IO.Root);
                 Environment.SetEnvironmentVariable("CODEX_HOME",IO.Data("fake-home"));
+                var initial=Preferences.Load();
+                Test(initial.dark,"first launch without settings defaults to dark");
+                Test(initial.mode=="relay","first launch opens AI Whale sign-in");
+                initial.mode="direct";initial.dark=false;initial.Save();
+                Test(Preferences.Load().mode=="direct","saved official selection survives reload");
+                Test(!Preferences.Load().dark,"saved light theme survives reload");
+                initial.dark=true;initial.Save();
+                Test(Preferences.Load().dark,"saved dark theme survives reload");
                 Config();Versions();Isolation();BrowserLogin();SetupAndSignIn();AccountDetails();
                 ImageMcpConfigChecks();ImageMcpChecks();ImageAccountChecks();ImageRegistrationChecks();
                 HistoryBasics();
@@ -636,11 +644,12 @@ namespace AIWhale {
                                 if(attempts==2)Console.WriteLine(await browser.CoreWebView2.ExecuteScriptAsync("[document.URL.slice(0,32),document.readyState,document.title,document.body.childElementCount,document.querySelectorAll('script').length,document.querySelector('#wl-version')?.textContent,typeof window.chrome.webview]"));
                                 var state=await browser.CoreWebView2.ExecuteScriptAsync("document.querySelector('#wl-list .wl-profile')!==null && document.getElementById('wl-version').textContent.includes('Windows')");
                                 if(state=="true"){
+                                    bool beforeTheme=Preferences.Load().dark;
                                     await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('wl-theme').click()");
                                     await Task.Delay(450);
                                     var dark=await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('wl-app').dataset.theme");
                                     Console.WriteLine("Theme after native event: "+dark);
-                                    success=dark.Contains("dark") && Preferences.Load().dark;
+                                    success=dark.Contains(beforeTheme?"light":"dark") && Preferences.Load().dark!=beforeTheme;
                                     host.Close();
                                     return;
                                 }

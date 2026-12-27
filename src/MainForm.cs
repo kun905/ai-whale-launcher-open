@@ -121,7 +121,11 @@ namespace AIWhale {
                 };
                 core.FrameNavigationStarting+=(s,e)=>e.Cancel=true;
                 core.WebMessageReceived+=Receive;
-                core.NavigateToString(IO.Utf8.GetString(Embedded.Read("ui")));
+                // Paint the saved theme before the first state message arrives.
+                var html=IO.Utf8.GetString(Embedded.Read("ui"));
+                if(!prefs.dark)html=html.Replace("<html class=\"dark\"","<html class=\"light\" style=\"color-scheme:light\"")
+                    .Replace("data-theme=\"dark\"","data-theme=\"light\"");
+                core.NavigateToString(html);
             }catch(Exception){
                 if(MessageBox.Show("需要 Microsoft Edge WebView2 运行时。是否打开微软官方下载页面？","AI Whale",MessageBoxButtons.YesNo)==DialogResult.Yes)
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/"){UseShellExecute=true});
