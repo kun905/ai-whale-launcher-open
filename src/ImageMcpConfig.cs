@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Tomlyn.Model;
 
 namespace AIWhale {
@@ -10,14 +11,15 @@ namespace AIWhale {
         internal static bool SameMcpSettings(TomlTable a,TomlTable b){return SameSettings(a,b);}
     }
 
-    // Pure planner. The caller supplies paths from its verified installation
-    // and previous trusted registration, never from the TOML being inspected.
+    // Only a verified installation supplies the path to publish. An old path
+    // read from TOML can identify text to remove, never a program to launch.
     internal static class ImageMcpConfig {
         internal const string Name="ai_whale_image";
         const string FileName="WhaleImageMcp.exe";
         const string Start="# >>> AI Whale launcher / image MCP v1";
         const string End="# <<< AI Whale launcher / image MCP v1";
         internal static bool Marked(string text){return text.Contains(Start) || text.Contains(End);}
+        internal const string ConflictMessage="无法确认旧生图配置。请检查 config.toml 中的 ai_whale_image，原设置已保留。";
 
         static Notice Conflict(){
             return new Notice("生图 MCP 配置已被占用或修改。已保留原配置，本次不启用 AI Whale 生图。");
@@ -92,20 +94,63 @@ namespace AIWhale {
         internal static string Remove(string text,string previousExecutable){
             return Change(text,null,previousExecutable);
         }
-        static string Change(string text,string executable,string trustedPath){
-            CheckPath(trustedPath);
+        // Reinstall can leave config.toml behind without the encrypted owner.
+        // No existence check, file read or process start uses this path.
+        internal static string RemoveManaged(string text,Func<string,bool> managed){
+            if(managed==null)throw Conflict();
+            return Change(text,null,null,managed);
+        }
+
+        // Codex can append unrelated tables before the closing comment.
+        // Locate just the header and its two settings. Verify() below checks
+        // their parsed values and the entire document after removal.
+        static readonly Regex ImageSection=new Regex(
+            @"(?m)^[ \t]*"+Regex.Escape(Start)+@"[ \t]*\r?\n"+
+            @"[ \t]*\[mcp_servers\."+Name+@"\][ \t]*\r?\n"+
+            @"(?:[ \t]*(?:command|args)[ \t]*=[ \t]*(?:""[^""\r\n]*""|'[^'\r\n]*'|\[[^#\r\n]*\])[ \t]*\r?\n){2}");
+        static readonly Regex ClosingLine=new Regex(@"(?m)^[ \t]*"+Regex.Escape(End)+@"[ \t]*(?:\r?\n|\z)");
+        static string Detach(string text){
+            var section=ImageSection.Match(text);
+            var end=ClosingLine.Match(text);
+            if(!section.Success || !end.Success || section.Index+section.Length>end.Index)throw Conflict();
+            int at=section.Index;
+            // Drop the launcher's separator only when the preceding line is
+            // blank. Never join two user settings when Codex compacted it.
+            if(at>0){
+                int line=at-1;
+                if(line>0 && text[line-1]=='\r')line--;
+                if(line==0 || text[line-1]=='\n')at=line;
+            }
+            return text.Remove(end.Index,end.Length).Remove(at,section.Index+section.Length-at);
+        }
+        static string Change(string text,string executable,string trustedPath,Func<string,bool> managed=null){
+            if(managed==null)CheckPath(trustedPath);
             if(text==null)throw Conflict();
             var plain=Provider.Parse(text);
             int at=text.Length;
             string nl=text.Contains("\r\n")?"\r\n":"\n";
-            if(text.Contains(Start) || text.Contains(End)){
+            if(Marked(text)){
                 if(text.IndexOf(Start,StringComparison.Ordinal)!=text.LastIndexOf(Start,StringComparison.Ordinal) ||
                    text.IndexOf(End,StringComparison.Ordinal)!=text.LastIndexOf(End,StringComparison.Ordinal))throw Conflict();
+                var servers=Provider.Table(plain,"mcp_servers");
+                // "codex mcp remove" can leave just our closing comment. Only
+                // drop a standalone comment with no change to any TOML value.
+                if(executable==null && !text.Contains(Start) && (servers==null || !servers.ContainsKey(Name))){
+                    var cleaned=ClosingLine.Replace(text,"",1);
+                    if(Marked(cleaned) || !Provider.SameMcpSettings(plain,Provider.Parse(cleaned)))throw Conflict();
+                    return cleaned;
+                }
+                if(managed!=null){
+                    trustedPath=Provider.Value(Provider.Table(servers,Name),"command");
+                    CheckPath(trustedPath);
+                    if(!managed(trustedPath))throw Conflict();
+                }
                 nl=text.Contains(Start+"\r\n")?"\r\n":"\n";
                 string block=Block(trustedPath,nl);
                 at=text.IndexOf(block,StringComparison.Ordinal);
-                if(at<0)throw Conflict();
-                text=text.Remove(at,block.Length);
+                if(executable==null && (at<0 || at+block.Length<text.Length))text=Detach(text);
+                else if(at>=0)text=text.Remove(at,block.Length);
+                else throw Conflict();
                 var original=Provider.Parse(text);
                 Verify(plain,original,trustedPath);
                 plain=original;

@@ -1,6 +1,26 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.4.5**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.4.6**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+
+### 从旧版升级
+
+v0.4.5 及更早版本若无法连接 GitHub，请从[官网下载页](https://sub.aigcwhale.top/launcher-updates/)手动升级一次。退出启动器后，安装版覆盖安装到原目录，便携版完整解压到新文件夹。之后可以直接在启动器中更新。
+
+### 系统托盘与重启 Codex
+
+点击右上角 × 或按 Alt+F4，启动器会收起到 Windows 任务栏右下角的系统托盘。Codex 成功启动后也会自动收起。点击鲸鱼图标或再次打开启动器即可恢复窗口。若图标被折叠，请点击时钟旁的向上箭头。
+
+要完全关闭启动器，请右键点击托盘中的鲸鱼图标，选择「退出」。手动覆盖安装或卸载前也请先这样退出。使用内置更新时，启动器会自动退出并重新打开。
+
+Codex 运行时，切换官方账号或通道、更换启动版本、开启生图、更换生图模型或修改语言设置，可能会看到重启提示。选择「立即重启」前请先保存工作。选择「稍后手动重启」或按 Esc 会保留选择，请在方便时退出 Codex，再从启动器打开。价格分组从下次请求起生效，无需重启。
+
+启动器只会请求已核实的 Codex 窗口正常退出。多个窗口、后台驻留或命令行仍在使用时，请先手动退出相应程序。启动失败会保留启动器窗口并显示原因。
+
+### 重装后恢复 AI 生图
+
+重装后若旧版提示「生图配置已被占用」，请等当前图片保存完毕，退出 Codex，打开新版，选择「AI Whale 账号」，开启或确认「AI 生图」，再点击「启动 Codex」。无需删除 config.toml。开关只预检配置，启动时会先备份需要更改的原文件，再用随包助手替换可确认归属的旧生图配置。其他 MCP 和项目设置会保留。
+
+如果旧条目指向其他程序、增加了自定义参数或标记不完整，启动器会保留该条目。请核对 config.toml 中的 [mcp_servers.ai_whale_image]，不要删除整份文件。
 
 ### 新版首页
 
@@ -44,7 +64,7 @@
 | 便携版 | 在当前文件夹替换程序文件，保留自定义文件。请完整解压到可写目录并保留 portable.txt。 |
 | 测试安装版 | 沿用已有正式版的安装位置，或使用默认正式版目录。保留测试版，完成后打开正式版。 |
 
-检测更新沿用 GitHub 正式渠道。检查更新不会自动安装。下载或签名校验失败时不会退出原程序。更新只重启 AI Whale 启动器，不会主动关闭 Codex。详见[更新测试记录](docs/启动器一键更新-测试报告.md)。
+检查版本和下载安装包优先使用 AI Whale 官网。主站连接超时、文件暂缺或服务异常时自动改用 [GitHub 备用线路](https://github.com/kun905/ai-whale-downloads/releases/latest)。签名或文件校验失败会停止更新。检查更新不会自动安装。下载或签名校验失败时不会退出原程序。更新只重启 AI Whale 启动器，不会主动关闭 Codex。详见[更新测试记录](docs/启动器一键更新-测试报告.md)。
 
 ## v0.3.1-beta.2 插件市场检测与修复
 
@@ -185,11 +205,11 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 - **界面汉化**　在「本机工具」点「设为中文」，重启 Codex 后生效。可恢复原语言。手动选择其他语言后可点「保留更改」。翻译覆盖范围由桌面端版本决定。
 - **插件市场修复**　先点「开始检测」。确认后下载 [OpenAI 插件目录的指定版本](https://github.com/openai/plugins/tree/9eb71b6f05d57134d5f7ec35875f9e6bf0338eb4)，校验 SHA-256 和清单，再由 Codex CLI 检查。原目录保留在 Codex 目录的 `.tmp/whale-before-*`，验证失败会尝试恢复。只刷新受信任的 Git 来源。修复不自动安装插件，仍须满足账号和工作区的权限要求。
-- **启动器更新**　默认在启动时及每 6 小时检查 GitHub 正式版。可在设置中关闭自动检查，或点左下角版本号后手动检查。点击「更新并重启」后验证更新清单签名和安装文件的 SHA-256。独立更新程序复核文件并等待旧进程退出，再安装和打开新版。启动器尚无 Windows Authenticode 代码签名，系统可能显示未知发布者。手动下载时可在 PowerShell 运行 `Get-FileHash -Algorithm SHA256 文件路径` 并与配套 `SHA256SUMS.txt` 核对。
+- **启动器更新**　默认在启动时及每 6 小时检查 AI Whale 正式版。可在设置中关闭自动检查，或点左下角版本号后手动检查。点击「更新并重启」后验证更新清单签名和安装文件的 SHA-256。独立更新程序复核文件并等待旧进程退出，再安装和打开新版。启动器尚无 Windows Authenticode 代码签名，系统可能显示未知发布者。手动下载时可在 PowerShell 运行 `Get-FileHash -Algorithm SHA256 文件路径` 并与配套 `SHA256SUMS.txt` 核对。
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.4.5-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成正式安装包和便携包，不会改写其他版本的更新清单。
+使用本次构建配套的 `AI-Whale-Launcher-0.4.6-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 

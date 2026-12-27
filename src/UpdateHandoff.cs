@@ -7,7 +7,7 @@ using System.Threading;
 namespace AIWhale {
     internal static class UpdateHandoff {
         // Start only the compiled-in helper. No URL, file path or command
-        // from GitHub or from the WebView is passed to the worker.
+        // from either release origin or the WebView is passed to the worker.
         internal static void Start(string folder,string tag,bool portable,string destination,CancellationToken cancel){
             cancel.ThrowIfCancellationRequested();
             string id=Path.GetFileName(folder);

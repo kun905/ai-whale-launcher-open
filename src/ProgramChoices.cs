@@ -13,6 +13,7 @@ namespace AIWhale {
         internal Installation Active {get;private set;}
         internal bool Required {get;private set;}
         internal bool AnyValid {get{return items.Any(item=>item.Valid);}}
+        internal IEnumerable<Installation> Verified {get{return items.Where(item=>item.Valid);}}
         internal string Stamp {get;private set;}
         internal ProgramChoices(IEnumerable<Installation> found,Installation fallback,string channel,string path){
             items=found.ToList();

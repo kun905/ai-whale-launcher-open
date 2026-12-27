@@ -637,8 +637,9 @@ dialog{padding:22px;border:1px solid var(--line);border-radius:18px;background:v
 dialog::backdrop{background:#1616155c}
 dialog h2{font-size:17px;margin:0}
 dialog p{font-size:14px;color:var(--dim);line-height:1.7;margin-block:13px 18px}
-#wl-dialog[data-image]{width:min(476px,94%)}
-#wl-dialog[data-image] #wl-detail{white-space:pre-line}
+#wl-dialog:is([data-image],[data-restart]){width:min(476px,94%)}
+#wl-dialog:is([data-image],[data-restart]) #wl-detail{white-space:pre-line}
+#wl-dialog[data-restart] #wl-stay{padding:9px 14px;font-size:14px}
 @media(max-height:500px){
  #wl-dialog[data-image]{padding:16px}
  #wl-dialog[data-image] #wl-detail{font-size:13px;line-height:1.5;margin-block:10px 14px}

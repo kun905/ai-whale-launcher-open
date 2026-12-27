@@ -34,7 +34,7 @@ function Get-WhaleSourceNames([string]$Folder) {
         if($name -match '(^|[._-])(private|secrets?|password|credentials?|bak|old|tmp)([._-]|$)|\.(local|backup)\.'){continue}
         if($relative -cmatch '^(src/.+\.cs|tests/.+\.(cs|ps1|go|py|js|cjs|md)|tools/.+\.ps1|ui/.+\.(html|css|js))$' -or
            $relative -cmatch '^native/(\.gitignore|Cargo\.toml|Cargo\.lock|README\.md|THIRD_PARTY_NOTICES\.txt|(src|tests)/.+\.rs)$' -or
-           $relative -cmatch '^(docs/(.+\.(png|md)|M7\.0/tools\.json)|licenses/[^/]+\.txt|packaging/([^/]+\.(nsi|cmd)|使用说明\.txt))$' -or
+           $relative -cmatch '^(docs/(.+\.(png|md)|M7\.0/tools\.json)|licenses/[^/]+\.txt|packaging/([^/]+\.(nsi|cmd)|使用说明\.txt|download\.html))$' -or
            $relative -cmatch '^resources/(app\.manifest|image-tools\.json|update-public\.xml|whale\.(ico|jpg))$'){
             $relative
         }

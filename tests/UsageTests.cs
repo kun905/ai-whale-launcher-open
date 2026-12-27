@@ -149,7 +149,7 @@ namespace AIWhale {
             internal long tier=6;
             internal int failure,changes,requests;
             internal int imageWrites,unexpected,revocations;
-            internal bool expectLogout;
+            internal bool expectLogout,allowAccess;
             internal bool offerImages,imageEnabled;
             internal string imageMode="local";
             internal bool ignore,offline,priceChange,loseReply;
@@ -183,7 +183,10 @@ namespace AIWhale {
                 if(!ignore)tier=id;
                 if(loseReply)throw new Notice("connection dropped");
             }
-            internal override void CheckAccess(string session){unexpected++;throw new InvalidOperationException("unexpected token request");}
+            internal override void CheckAccess(string session){
+                if(allowAccess)return;
+                unexpected++;throw new InvalidOperationException("unexpected token request");
+            }
             internal override void Revoke(string session){
                 if(!expectLogout){unexpected++;throw new InvalidOperationException("unexpected revocation");}
                 revocations++;
@@ -211,10 +214,10 @@ namespace AIWhale {
                     var web=view.CoreWebView2;
                     if(web==null)throw new Exception("WebView2 unavailable");
                     Func<string,Task<string>> click=key=>web.ExecuteScriptAsync("document.getElementById('wl-"+key+"').click()");
-                    Func<Task> choose=async ()=>{
-                        await web.ExecuteScriptAsync("document.querySelector('.wl-high').click()");
-                        await WaitForControl(web,"document.querySelector('#wl-dialog').open");
-                        await click("accept");
+                    const string high="document.querySelector(\"#wl-tiers [data-value='25']\")";
+                    Func<int,Task> choose=async id=>{
+                        await click("details");
+                        await web.ExecuteScriptAsync("document.querySelector(\"#wl-tiers [data-value='"+id+"']\").click()");
                     };
                     const string ready="document.querySelector('#wl-usage-status').dataset.state==='ready' && !document.querySelector('#wl-refresh').disabled";
                     await WaitForControl(web,ready);
@@ -230,7 +233,7 @@ namespace AIWhale {
                     Test(number=="1029" && copies==1 && api.unexpected==0 &&
                         await web.ExecuteScriptAsync("!document.body.textContent.includes('1029')")=="true",
                         "only the decimal device ID goes to the isolated clipboard, never the WebView");
-                    const string toggle="document.querySelector('#wl-image-toggle')";
+                    const string toggle="document.querySelector('#wl-quick-toggle')";
                     const string dialog="document.querySelector('#wl-dialog').open";
                     const string imageReady=ready+" && !document.querySelector('#wl-image').hidden && !"+toggle+".disabled";
                     var originalScope=current.Scope;
@@ -243,24 +246,24 @@ namespace AIWhale {
                     api.offerImages=true;
                     api.imageMode="async";
                     await click("refresh");
-                    await WaitForControl(web,ready+" && document.querySelector('#wl-image-detail').textContent.includes('升级') && "+toggle+".disabled");
+                    await WaitForControl(web,ready+" && document.querySelector('#wl-image-issue').textContent.includes('升级') && "+toggle+".disabled");
                     Test(api.imageWrites==0 && current.CanLaunch,"legacy image gateway blocks image activation but preserves chat");
                     api.imageMode="local";
                     await click("refresh");
                     await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='true'");
                     Test(api.imageWrites==0 && current.Scope!=originalScope &&
-                        await web.ExecuteScriptAsync("document.querySelector('#wl-image-model').options.length===3")=="true",
+                        await web.ExecuteScriptAsync("document.querySelectorAll('#wl-image-model button').length===3")=="true",
                         "native status exposes only auto and the two offered image models without provisioning");
                     foreach(var action in new[]{"image-enable","image-confirm","image-model","image-disable"})
                         Test(Denied(()=>host.UsageCheckForTest(new Request{action=action,scope=originalScope})),
                             "image action rejects an obsolete device scope "+action);
-                    await click("image-toggle");
+                    await click("quick-toggle");
                     await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='false'");
                     await click("refresh");
                     await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='false'");
                     Test(!ImagePreference.DefaultOn(current.Data,home) && api.imageWrites==0 && configStamp()==originalConfig,
                         "opting out before first launch persists without creating an image key or touching Codex");
-                    await click("image-toggle");
+                    await click("quick-toggle");
                     await WaitForControl(web,dialog+" && document.querySelector('#wl-detail').textContent.includes('测试图片组')"+
                         " && document.querySelector('#wl-detail').textContent.includes('无法找回')");
                     await click("stay");
@@ -268,22 +271,42 @@ namespace AIWhale {
                     Test(!api.imageEnabled && api.imageWrites==0 &&
                         ImagePreference.Read(current.Data,IO.ReadSession(),home)==null,
                         "cancelling image consent leaves the device and local preference unchanged");
-                    await click("image-toggle");
+                    var missingHelper=IO.Data(Path.Combine("ImageMcp","v0.3.0-"+new string('e',64),"WhaleImageMcp.exe"));
+                    File.WriteAllText(imageConfig,ImageMcpConfig.Plan("# previous install\n",missingHelper),IO.Utf8);
+                    originalConfig=configStamp();
+                    await click("quick-toggle");
                     await WaitForControl(web,dialog);
                     await click("accept");
                     await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='true'");
                     var preference=ImagePreference.Read(current.Data,IO.ReadSession(),home);
                     Test(api.imageEnabled && api.imageWrites==1 && preference!=null && preference.model=="" &&
+                        configStamp()==originalConfig && !File.Exists(missingHelper) &&
                         current.Data.image.enabled && !ImageRegistration.Applied(home,preference),
-                        "enable passes the native bridge once and saves auto without activating before launch");
-                    await web.ExecuteScriptAsync("(()=>{const s=document.querySelector('#wl-image-model');"+
-                        "s.value='gpt-image-2.5-flare';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
-                    await WaitForControl(web,imageReady+" && document.querySelector('#wl-image-model').value==='gpt-image-2.5-flare'");
+                        "reinstall toggle saves auto once without editing Codex or activating the missing helper");
+                    int closed=0;
+                    host.RestartProbe=()=>token=>closed++;
+                    await click("quick-image");
+                    const string flare="document.querySelector(\"#wl-image-model [data-value='gpt-image-2.5-flare']\")";
+                    await web.ExecuteScriptAsync(flare+".click()");
+                    await WaitForControl(web,dialog+" && document.querySelector('#wl-detail').textContent.includes('生图模型')");
+                    await web.ExecuteScriptAsync("document.getElementById('wl-dialog').dispatchEvent(new Event('cancel'))");
+                    await WaitForControl(web,imageReady+" && "+flare+".getAttribute('aria-pressed')==='true'");
                     preference=ImagePreference.Read(current.Data,IO.ReadSession(),home);
-                    Test(api.imageWrites==1 && preference!=null && preference.model=="gpt-image-2.5-flare",
+                    Test(closed==0 && api.imageWrites==1 && preference!=null && preference.model=="gpt-image-2.5-flare",
                         "model selection persists in the encrypted native preference without another enable");
-                    await click("image-toggle");
+                    api.allowAccess=true;
+                    host.RestartProbe=()=>token=>{closed++;throw new Notice("模拟桌面保持运行");};
+                    await click("primary");
+                    await WaitForControl(web,dialog+" && !!document.querySelector('#wl-dialog[data-restart]')");
+                    await click("accept");
+                    await WaitForControl(web,imageReady+" && document.getElementById('wl-switch-message').textContent.includes('模拟桌面保持运行')");
+                    Test(closed==1 && host.Visible && configStamp()==originalConfig && !SharedConfig.Pending(home),
+                        "confirmed restart requests normal close once and leaves UI and config intact when refused");
+                    api.allowAccess=false;
+                    await click("quick-toggle");
                     await WaitForControl(web,dialog);
+                    Test(await web.ExecuteScriptAsync("document.querySelector('#wl-stay').textContent==='取消'")=="true",
+                        "dismissing a restart prompt restores normal confirmation controls");
                     await click("accept");
                     await WaitForControl(web,imageReady+" && "+toggle+".getAttribute('aria-checked')==='false'");
                     Test(api.imageWrites==2 && !api.imageEnabled && !current.Data.image.enabled &&
@@ -292,28 +315,27 @@ namespace AIWhale {
                         current.CanLaunch && current.Data.group_id==6 && configStamp()==originalConfig,
                         "disable clears only images and leaves chat credentials, tier and Codex config untouched");
                     api.offerImages=false;
+                    host.RestartProbe=null;
                     await click("refresh");
                     await WaitForControl(web,ready+" && document.querySelector('#wl-image').hidden");
                     var previousScope=current.Scope;
                     api.priceChange=true;
-                    await choose();
-                    await WaitForControl(web,ready+" && document.querySelector('.wl-high strong').textContent.includes('0.99')");
+                    await choose(25);
+                    await WaitForControl(web,ready+" && "+high+".querySelector('strong').textContent.includes('0.99')");
                     Test(api.changes==0 && current.Scope!=previousScope && current.Data.group_id==6,
                         "changed target rate is re-read before a group POST and requires new consent");
                     api.ignore=true;
-                    await choose();
+                    await choose(25);
                     await WaitForControl(web,ready+" && document.querySelector('#wl-toast').textContent.includes('未确认换组')");
                     Test(api.changes==1 && current.Data.group_id==6,"unconfirmed group write displays actual previous group");
                     api.ignore=false;
-                    await choose();
-                    await WaitForControl(web,ready+" && document.querySelector('.wl-high').getAttribute('aria-pressed')==='true'");
+                    await choose(25);
+                    await WaitForControl(web,ready+" && "+high+".getAttribute('aria-pressed')==='true'");
                     Test(api.changes==2 && current.Data.group_id==25 &&
                         await web.ExecuteScriptAsync("document.querySelector('#wl-toast').textContent.includes('下一次请求')")=="true",
                         "group confirmation and next-request message follow real readback");
                     api.loseReply=true;
-                    await web.ExecuteScriptAsync("document.querySelector('.wl-low').click()");
-                    await WaitForControl(web,"document.querySelector('#wl-dialog').open");
-                    await click("accept");
+                    await choose(3);
                     await WaitForControl(web,"document.querySelector('#wl-message').textContent.includes('换组结果未确认')");
                     Test(!current.CanLaunch && current.Data.group_id==25 && api.tier==3,
                         "lost group response never assumes the POST failed or succeeded");

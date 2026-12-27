@@ -94,7 +94,7 @@ namespace AIWhale {
             catch(Exception){previewCatalog=null;reply("error","预览未完成。请检查目录权限、链接和记录规模，再重新扫描。");}
             finally{
                 previewStop=null;stopSerial=null;busy=false;
-                if(previewClosing || (previewOnly && !previewOpen))Close();
+                if(previewClosing || (previewOnly && !previewOpen))ExitLauncher();
             }
         }
     }

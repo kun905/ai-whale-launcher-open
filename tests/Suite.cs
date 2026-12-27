@@ -381,7 +381,18 @@ namespace AIWhale {
             var text="# keep me\n[desktop]\nlocaleOverride = \"en-US\"\nother = true\n";
             IO.Write(file.FileName,IO.Utf8.GetBytes(text));
             Test(Official.Describe(desktop.CLI,home,CancellationToken.None)==null,"fresh profile has no ChatGPT identity");
-            Language.Sync(desktop.CLI,home,false,true);
+            var queued=Preferences.Load();
+            Language.Queue(queued,home,true);
+            queued=Preferences.Load();
+            Test(Language.Status(home,queued).pending=="chinese" && IO.Utf8.GetString(file.Read())==text &&
+                Language.Queued(queued,IO.Data("other-language"))==null,"language deferral survives restart and is bound to one home without writing Codex");
+            IO.Write(file.FileName,IO.Utf8.GetBytes(text.Replace("en-US","de-DE")));
+            Test(!Language.ApplyPending(desktop.CLI,home,queued.pendingLanguage) && IO.Utf8.GetString(file.Read()).Contains("de-DE"),
+                "manual language edits made while waiting take precedence");
+            IO.Write(file.FileName,IO.Utf8.GetBytes(text));
+            Test(Language.ApplyPending(desktop.CLI,home,queued.pendingLanguage),"apply deferred language to the selected profile");
+            Language.Queue(queued,home,null);
+            Test(Language.Queued(Preferences.Load(),home)==null,"can clear the deferred language choice");
             var first=Language.Status(home);
             Test(first.chinese && first.managed && !first.changed && IO.Utf8.GetString(file.Read()).Contains("# keep me"),"real CLI sets Chinese and keeps other preferences");
             Language.Sync(desktop.CLI,home,false,true);
@@ -440,6 +451,7 @@ namespace AIWhale {
                     Test(!SharedConfig.Pending(home) && !Language.Status(home).managed,
                          "viewing history and tools never applies configuration");
                     await web.ExecuteScriptAsync("document.querySelector('#wl-open-tools').click()");
+                    await WaitForControl(web,"document.querySelector('#wl-tools:not([hidden]) #wl-scan:enabled') && !document.getElementById('wl-history-running').open");
                     await web.ExecuteScriptAsync("document.querySelector('#wl-scan').click()");
                     await WaitForControl(web,"document.querySelector('#wl-results .wl-check button:enabled')");
                     Test(await web.ExecuteScriptAsync("document.querySelector('#wl-results').textContent.includes('Codex 官方市场')")=="true",
@@ -493,6 +505,13 @@ namespace AIWhale {
             try {
                 if(args.Length>0 && args[0]=="login")return SimulatedLogin(args);
                 if(args.Length>0 && args[0]=="app-server")return SimulatedAccount();
+                if(args.Length>0 && args[0]=="mirror-live"){
+                    if(args.Length!=2)throw new ArgumentException("Usage: Suite.exe mirror-live v0.4.5");
+                    System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+                    MirrorLive(args[1]);
+                    Console.WriteLine(total+" mirror checks passed.");
+                    return 0;
+                }
                 IO.Root=Path.Combine(Path.GetTempPath(),"whale-qa-"+Guid.NewGuid().ToString("N"));
                 HistorySources.DefaultRoots=()=>new string[0];
                 Directory.CreateDirectory(IO.Root);
@@ -512,6 +531,8 @@ namespace AIWhale {
                 if(args.Length>0 && args[0]=="preview")PreviewTests();
                 if(args.Length>0 && args[0]=="switch"){PreflightTests();SwitchTests();}
                 if(args.Length>0 && args[0]=="launch"){InstallationTests();LaunchTests();}
+                RestartProcessChecks();
+                if(args.Length>0 && args[0]=="tray")TrayChecks();
                 if(args.Length>0 && args[0]=="usage")UsageTests();
                 if(args.Length>0 && args[0]=="market-safety"){MarketPageTests();MarketSafetyTests();}
                 if(args.Length>0 && args[0]=="update"){UpdateTests();PortableUpdateTests();InstalledUpdateTests();}

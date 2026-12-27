@@ -79,7 +79,7 @@ namespace AIWhale {
                             throw new Notice("请关闭后重新确认生图通道。");
                         // Detect MCP and Skill collisions before provisioning a key.
                         string text=IO.Utf8.GetString(ImageRegistration.Plain(home,new Provider(home).Read()));
-                        if(ImageMcpConfig.Marked(text))throw new Notice("生图配置已被占用，已保留原设置。");
+                        if(ImageMcpConfig.Marked(text))throw new Notice(ImageMcpConfig.ConflictMessage);
                         using(ImageMcp.Prepare(home,text,personalSkillReviewed:reviewed)){}
                     }
                     var result=ImageAccount.Change(relayApi,session,expected,action,model,guard);

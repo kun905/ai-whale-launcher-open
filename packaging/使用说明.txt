@@ -1,4 +1,14 @@
-AI Whale 启动器 · v0.4.5 · Windows x64 正式版
+AI Whale 启动器 · v0.4.6 · Windows x64 正式版
+
+系统托盘与重启 Codex
+
+点击右上角 × 或按 Alt+F4，启动器会收起到 Windows 任务栏右下角的系统托盘。Codex 成功启动后也会自动收起。点击鲸鱼图标或再次打开启动器即可恢复窗口。若图标被折叠，请点击时钟旁的向上箭头。
+
+要完全关闭启动器，请右键点击托盘中的鲸鱼图标，选择「退出」。手动覆盖安装或卸载前也请先这样退出。使用内置更新时，启动器会自动退出并重新打开。
+
+Codex 运行时，切换官方账号或通道、更换启动版本、开启生图、更换生图模型或修改语言设置，可能会看到重启提示。选择「立即重启」前请先保存工作。选择「稍后手动重启」或按 Esc 会保留选择，请在方便时退出 Codex，再从启动器打开。价格分组从下次请求起生效，无需重启。
+
+启动器只会请求已核实的 Codex 窗口正常退出。多个窗口、后台驻留或命令行仍在使用时，请先手动退出相应程序。启动失败会保留启动器窗口并显示原因。
 
 新版首页
 
@@ -9,7 +19,11 @@ AI Whale 启动器 · v0.4.5 · Windows x64 正式版
 
 从旧版升级
 
-请先等待图片保存并退出启动器。测试安装版使用独立目录。便携版请完整解压到新的空文件夹。若显示「下次启动生效」，请退出 Codex 并通过新启动器重新打开。
+v0.4.5 及更早版本若无法访问 GitHub，请从 https://sub.aigcwhale.top/launcher-updates/ 手动升级一次。新版优先从本站检查和下载，网络故障时自动尝试 GitHub 备用线路。签名或文件校验失败时会停止更新。
+
+请先等待图片保存并退出启动器。安装版可覆盖安装到原目录。便携版请完整解压到新的空文件夹。若显示「下次启动生效」，请退出 Codex 并通过新启动器重新打开。
+
+重装后若旧版提示「生图配置已被占用」，请退出 Codex，选择「AI Whale 账号」，开启或确认「AI 生图」，再点击「启动 Codex」。新版会自动识别并替换本机遗留的旧生图配置，保留其他工具和项目设置。无需删除 config.toml。若仍提示无法确认旧配置，请检查 ai_whale_image 是否被手动修改。
 
 本机 AI 生图
 
@@ -141,12 +155,12 @@ AI Whale 账号
 
 「设为中文」在重启 Codex 后生效，可恢复原语言。翻译范围由桌面端决定。插件市场操作见本说明开头。
 
-启动器默认在启动后及每 6 小时检查 GitHub 正式版。可在设置中关闭自动检查，或点左下角版本号后手动检查。点「更新并重启」后会校验更新清单签名和包的 SHA-256，通过后自动安装。启动器尚无 Windows Authenticode 代码签名，请核对配套的 SHA256SUMS.txt。
-正式版 https://github.com/kun905/ai-whale-downloads/releases/latest
+启动器默认在启动后及每 6 小时检查 AI Whale 正式版。可在设置中关闭自动检查，或点左下角版本号后手动检查。点「更新并重启」后会校验更新清单签名和包的 SHA-256，通过后自动安装。启动器尚无 Windows Authenticode 代码签名，请核对配套的 SHA256SUMS.txt。
+正式版 https://sub.aigcwhale.top/launcher-updates/
 
 源码与许可
 
-本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.4.5-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
+本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.4.6-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
 项目仓库 https://github.com/kun905/ai-whale-launcher-open
 
 AI Whale 是独立第三方工具，与 OpenAI 和 Microsoft 无隶属关系。

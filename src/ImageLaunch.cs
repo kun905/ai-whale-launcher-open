@@ -95,7 +95,7 @@ namespace AIWhale {
                 if(choice==null)throw new Notice("本站生图已开启，请在启动器首页确认本机直存。本次仅启用对话。");
                 ImageRegistration.RequireHome(home);
                 if(!Allowed(selected))throw new Notice("生图分组或所选模型暂不可用，本次仅启用对话。");
-                if(ImageMcpConfig.Marked(route))throw new Notice("生图配置归属不明，已保留原设置。");
+                if(ImageMcpConfig.Marked(route))throw new Notice(ImageMcpConfig.ConflictMessage);
                 helper=ImageMcp.Prepare(home,route,personalSkillReviewed:choice.reviewed);
                 return helper.Configuration;
             }catch(Notice e){Warning=e.Message;}

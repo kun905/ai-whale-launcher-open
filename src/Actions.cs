@@ -142,7 +142,8 @@ namespace AIWhale {
             if(officialLogin!=null)officialLogin.Cancel();
             historyProgress="正在安全停止…";Render();
         }
-        async Task ApplyChannel(string action,LocalConversation choice=null,bool defaultImages=false){
+        async Task ApplyChannel(string action,LocalConversation choice=null,bool defaultImages=false,
+            Action<System.Threading.CancellationToken> restart=null){
             var target=desktop;
             bool relay=prefs.mode=="relay",restore=action=="shared-restore",importing=action=="history-import";
             bool replaceRoute=action=="launch" || action=="history-now";
@@ -173,7 +174,7 @@ namespace AIWhale {
                         if(home!=SharedConfig.Home(false))throw new Notice("Codex 目录已改变，请重新检查。");
                         if(!restore && target.Stamp()!=stamp)throw new Notice("桌面端已更新，请重新检测。");
                     };
-                    guard();
+                    if(restart==null)guard();
                     if(choice!=null && (historyOwner!=home || !HistorySync.ValidId(choice.id)))
                         throw new Notice("请重新选择本机对话。");
                     if(!restore){
@@ -181,11 +182,29 @@ namespace AIWhale {
                         if(SharedConfig.Pending(home))throw new Notice("请先在「对话与项目」还原设置。");
                         await Task.Run(()=>Packages.RequireTrusted(target));
                         stop.Token.ThrowIfCancellationRequested();
+                        if(!relay && expected!=null){
+                            if(home!=signedHome)throw new Notice("数据目录已变化，请重新核对登录。");
+                            op.Report("preflight","正在核对待选账号和工作区");
+                            await CheckOfficial();
+                            LaunchIdentity.RequireSelection(identities,id,expected,choice!=null);
+                        }else if(!relay && (importing || choice!=null || id!="")){
+                            throw new Notice("未能确认所选官方账号，请重新选择本机登录。");
+                        }
+                        var shown=account;
                         if(relay){
                             if(choice==null)device=new RelaySelection(account,accountStamp);
                             if(device==null)throw new Notice("请重新选择要打开的对话。");
-                            var shown=account;
                             await CheckRelay(device,true);
+                        }
+                        // Validate the target and login before asking the old
+                        // desktop to quit. All writes still require a full idle check.
+                        if(restart!=null){
+                            op.Report("preflight","正在等待 Codex 正常退出，请处理未保存的工作");
+                            await Task.Run(()=>restart(stop.Token));
+                            guard();
+                            stop.Token.ThrowIfCancellationRequested();
+                        }
+                        if(relay){
                             if(defaultImages && action=="launch" && choice==null && !ImageAccount.Enabled(account)){
                                 var current=account;
                                 var pairingStamp=accountStamp;
@@ -206,17 +225,20 @@ namespace AIWhale {
                                 }
                             }
                             if(ImageAccount.Enabled(account))images.Select(account,SessionFor(accountStamp));
-                        }else if(expected!=null){
-                            if(home!=signedHome)throw new Notice("数据目录已变化，请重新核对登录。");
-                            op.Report("preflight","正在核对待选账号和工作区");
-                            await CheckOfficial();
-                            LaunchIdentity.RequireSelection(identities,id,expected,choice!=null);
-                        }else if(importing || choice!=null || id!=""){
-                            throw new Notice("未能确认所选官方账号，请重新选择本机登录。");
                         }
                     }
                     stop.Token.ThrowIfCancellationRequested();
                     historyOwner=home;
+                    var language=action=="launch"?Language.Queued(prefs,home):null;
+                    bool localeChanged=false;
+                    if(language!=null){
+                        guard();
+                        op.BeginWrite(stop.Token);
+                        op.Report("preflight","正在应用已保存的语言设置");
+                        localeChanged=!await Task.Run(()=>Language.ApplyPending(target.CLI,home,language));
+                        Language.Queue(prefs,home,null);
+                        op.SafePoint();
+                    }
                     nativeReport=await Task.Run(()=>SharedConfig.Apply(relay,restore,guard,op,stop.Token,replaceRoute,images));
                     provider=Provider.LegacyState();
                     string message;
@@ -299,11 +321,13 @@ namespace AIWhale {
                             await Task.Run(()=>images.Activate(home,current));
                         }
                     }
+                    if(localeChanged){message+="检测到语言被手动修改，已保留当前设置。";partial=true;}
                     if(!String.IsNullOrEmpty(images.Warning)){message+=images.Warning;partial=true;}
                     if(nativeReport.missing>0)message+="部分记录缺少本地文件，详见「对话与项目」。";
                     else if(nativeReport.encrypted)message+="部分加密上下文可能需要切回原账号续聊。";
                     switching=op.Result(partial?"partial":"done",message);
                     Tip(message);
+                    if(action=="launch")HideToTray(partial || nativeReport.missing>0 || nativeReport.encrypted?message:null);
                 }catch(Exception error){
                     images.Abort();
                     bool cancelled=error is OperationCanceledException;
@@ -333,7 +357,7 @@ namespace AIWhale {
             try {
                 if(args.WebMessageAsJson.Length>2048)return;
                 r=IO.Parse<Request>(args.WebMessageAsJson);
-                if(r==null)return;
+                if(r==null || RestartReply(r))return;
             }catch{return;}
             bool owns=false;
             Request saved=null;
@@ -427,10 +451,11 @@ namespace AIWhale {
                 if(r.action=="install"){await InstallDesktop(r.value);return;}
                 if(r.action=="channel"){
                     if(r.value!="msix" && r.value!="portable" && r.value!="local")return;
+                    var priorPath=desktop.PathName;
                     await Probe(true,r.value);
-                    await ResumeAccount();
                     Send("installed",desktop.Channel);
                     Tip("已选择 "+(desktop.External?"本机已有版本":desktop.Portable?"便携版":"MSIX 版")+"。下次启动生效。");
+                    await AfterProgramChoice(priorPath);
                     return;
                 }
                 if(r.action=="shared-restore"){await ApplyChannel(r.action);return;}
@@ -448,18 +473,29 @@ namespace AIWhale {
                     case "mode":
                         historyResult=null;historyChoices=null;
                         if(r.value!="relay" && r.value!="direct")return;
-                        if(prefs.mode!="direct" && r.value=="direct"){
+                        if(prefs.mode==r.value)return;
+                        if(r.value=="direct" && !StoreApp.Running()){
                             var imageMessage=await Task.Run(()=>ImageRegistration.Stop());
                             if(imageMessage!="")Tip(imageMessage);
                         }
-                        if(prefs.mode!=r.value)usage.Reset();
+                        usage.Reset();
                         prefs.mode=r.value;prefs.Save();
-                        if(prefs.mode=="relay"){ResetOfficial();StartUsageRefresh();}
-                        if(prefs.mode=="direct")await CheckOfficial();
+                        bool changingRoute=new Provider(SharedConfig.Home(false)).State()!=prefs.mode;
+                        if(prefs.mode=="relay"){
+                            ResetOfficial();
+                            if(changingRoute && TrayEnabled)await RefreshUsage();
+                            else StartUsageRefresh();
+                        }else await CheckOfficial();
+                        if(changingRoute)await LaunchOrOffer(prefs.mode=="direct"?
+                            "已选择官方账号。重启后将切换到官方通道。":
+                            "已选择 AI Whale 账号。重启后将通过 AI Whale 续聊和计费。");
                         break;
                     case "select":
                         if(prefs.mode!="direct")return;
+                        var previousId=SelectedId;
                         SelectOfficial(r.value);
+                        if(previousId!=SelectedId && !SharedAuth.Matches(identities,identities.ExpectedFor(SelectedId)))
+                            await LaunchOrOffer("已选择新的官方账号。重启后会切换账号和工作区。");
                         break;
                     case "add":case "official":await AuthorizeOfficial(r.value??"");break;
                     case "rename":case "remove":
@@ -476,19 +512,23 @@ namespace AIWhale {
                         break;
                     case "logout":await LogoutRelay();break;
                     case "image-enable":case "image-confirm":case "image-model":case "image-disable":
-                        await ChangeImage(r);saved=r;break;
+                        await ChangeImage(r);saved=r;
+                        if(r.action!="image-disable")await LaunchOrOffer(r.action=="image-model"?
+                            "已保存生图模型。重启后将使用新模型。":"已开启 AI 生图。重启后就可以在 Codex 中使用。",saved:r);
+                        break;
                     case "group":
                         long gid;
                         if(!long.TryParse(r.value,out gid))throw new Notice("请重新选择可用分组。");
                         await Fetch(gid);saved=r;
                         Tip("本机已换组，从下一次请求开始按新分组计费。");break;
                     case "history-list":await ShowConversations();break;
-                    case "launch":case "history-import":case "history-now":
-                        await ApplyChannel(r.action,defaultImages:r.action=="launch" && r.value=="image-auto");break;
+                    case "launch":await LaunchOrOffer(defaultImages:r.value=="image-auto");break;
+                    case "history-import":case "history-now":
+                        await ApplyChannel(r.action);break;
                     case "history-open":
                         var choice=choices==null?null:choices.FirstOrDefault(x=>x.id==r.value);
                         if(choice==null)throw new Notice("请重新选择本机对话。");
-                        await ApplyChannel("launch",choice);break;
+                        await LaunchOrOffer(choice:choice);break;
                     case "language":
                     case "scan":
                     case "repair":
@@ -539,7 +579,7 @@ namespace AIWhale {
                 catch(Exception){throw new Notice("无法启动更新，请检查启动器目录、磁盘空间与权限。当前版本未改动。");}
                 finally{updateTask=null;launcherUpdate=null;}
             }
-            Close();
+            ExitLauncher();
         }
         string lastMarketScan;
         static string MarketState(StoreApp target,string home){
@@ -552,10 +592,22 @@ namespace AIWhale {
             string home=SharedConfig.Home(true);
             bool relay=new Provider(home).State()=="relay";
             if(SharedConfig.Pending(home))throw new Notice("请先还原通道设置。");
-            if(r.action!="scan")StoreApp.RequireClosed();
             var target=desktop;
             var isLanguage=r.action=="language";
+            if(isLanguage && r.value=="cancel" && Language.Queued(prefs,home)!=null){
+                Language.Queue(prefs,home,null);
+                Tip("已取消待应用的语言设置。");
+                return;
+            }
             if(isLanguage && r.value!="chinese" && r.value!="restore")return;
+            if(isLanguage && StoreApp.Running()){
+                if(new Provider(home).State()=="external")throw new Notice("配置由其他程序管理，请先确认启动通道。");
+                Language.Queue(prefs,home,r.value=="chinese");
+                Tip("已保存语言选择，下次从启动器打开 Codex 时生效。");
+                await LaunchOrOffer("已保存语言选择。重启后会使用新的语言设置。");
+                return;
+            }
+            if(r.action!="scan")StoreApp.RequireClosed();
             var expected=lastMarketScan;
             if(!isLanguage)lastMarketScan=null;
             string message=null;
@@ -607,6 +659,7 @@ namespace AIWhale {
                     return results;
                 });
                 if(list!=null)Send("markets",list);
+                if(isLanguage && Language.Queued(prefs,home)!=null)Language.Queue(prefs,home,null);
                 if(message!=null)Tip(message);
             }finally{toolProgress="";}
         }

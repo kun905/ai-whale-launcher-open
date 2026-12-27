@@ -49,8 +49,16 @@ namespace AIWhale {
             string inactive=conflict+"enabled=false\n";
             Test(ImageMcpConfig.Remove(ImageMcpConfig.Plan(inactive,old),old)==inactive,"disabled external tool stays disabled");
             string block=ImageMcpConfig.Plan("",old);
+            const string end="# <<< AI Whale launcher / image MCP v1";
+            string adjacent="model='demo'"+block+other;
+            Test(ImageMcpConfig.Remove(adjacent,old)=="model='demo'\n"+other,
+                "preserve a separator when a previously final registration gains an adjacent table");
+            Test(ImageMcpConfig.Remove(other+end+"\n",old)==other &&
+                Denied(()=>ImageMcpConfig.Remove("notes='''\n"+end+"\n'''",old)),
+                "Codex CLI removal leaves a harmless closing comment, never edit a multiline literal");
             foreach(var altered in new[]{first.Replace("stdio","custom"),first.Replace("v1\\","fake\\"),
                     first+"enabled = false\n",first+"[mcp_servers.ai_whale_image.env]\nFOO='bar'\n",
+                    first.Replace("[\"stdio\"]","[\"stdio\"] # user note"),
                     first.Replace("# <<<","# unexpected"),first+"\n# >>> AI Whale launcher / image MCP v1",
                     "notes='''"+block+"'''", "notes='''"+block+"'''\n[mcp_servers.ai_whale_image]\ncommand='"+
                         old+"'\nargs=['stdio']"}){

@@ -24,6 +24,7 @@ namespace AIWhale {
         public bool importOriginals { get; set; }
         public string historyFolder { get; set; }
         public string nativeSelection {get;set;}
+        public Language.Pending pendingLanguage {get;set;}
         public string selected { get; set; }
         public string mode { get; set; }
         public string channel { get; set; }

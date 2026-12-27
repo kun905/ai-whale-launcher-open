@@ -94,6 +94,7 @@ namespace AIWhale {
 
     static class Program {
         const string MainGate=@"Local\AIWhaleLauncher.Main";
+        const string RestoreSignal=MainGate+".Restore";
 
         // No WebView, network access, prompts or account refresh on this path.
         static int RemoveImages(string[] args){
@@ -143,11 +144,18 @@ namespace AIWhale {
             }
             bool acquired;
             using(var mutex=new System.Threading.Mutex(true,MainGate,out acquired)){
-                if(!acquired){MessageBox.Show("启动器已打开，请在任务栏查看。","AI Whale");return;}
+                if(!acquired){
+                    if(!MainForm.RequestRestore(RestoreSignal))
+                        MessageBox.Show("启动器已打开，请在任务栏或右下角托盘查看。","AI Whale");
+                    return;
+                }
                 try{
                     System.IO.Directory.CreateDirectory(IO.Root);
-                    Application.Run(new MainForm(args.Length==1 && args[0]=="--diagnose",
-                        args.Length==1 && args[0]=="--preview"));
+                    using(var form=new MainForm(args.Length==1 && args[0]=="--diagnose",
+                        args.Length==1 && args[0]=="--preview")){
+                        form.EnableTray(RestoreSignal);
+                        Application.Run(form);
+                    }
                 }catch(Notice n){MessageBox.Show(n.Message,"AI Whale");}
                 catch(Exception){MessageBox.Show("启动失败，请检查本机用户目录是否可用。","AI Whale");}
                 finally { mutex.ReleaseMutex(); }

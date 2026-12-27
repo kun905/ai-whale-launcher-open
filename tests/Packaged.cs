@@ -275,6 +275,11 @@ internal static class Packaged {
             if(portable!=(args[0]=="portable")) throw new Exception("Package kind mismatch");
             var form=(Form)Activator.CreateInstance(asm.GetType("AIWhale.MainForm"),
                 BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{false},null);
+            // A live update check can render the real (official) tab over
+            // LauncherSheets' synthetic relay state between two WebView calls.
+            // Exercise the updater with UpdateProgress's local fixture instead.
+            var prefs=form.GetType().GetField("prefs",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(form);
+            prefs.GetType().GetProperty("manualUpdates").SetValue(prefs,true,null);
             form.ShowInTaskbar=false;
             form.StartPosition=FormStartPosition.Manual;
             form.Location=new Point(-9000,-9000);

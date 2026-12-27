@@ -33,7 +33,7 @@ namespace AIWhale {
 
         System.Collections.Generic.List<LocalConversation> historyChoices;
         CancellationTokenSource pairing;
-        string latest="",code="",updateLabel="启动时检查 GitHub 正式版";
+        string latest="",code="",updateLabel="启动时检查 AI Whale 正式版";
         Updates.ProgressInfo launcherUpdate;
         CancellationTokenSource updateTask;
         bool initialized,busy,checking;
@@ -65,16 +65,22 @@ namespace AIWhale {
             Controls.Add(view);
             Shown+=Open;
             periodic.Tick+=async (s,e)=>{if(!diagnosticOpen && !previewOpen)await Check(false);};
-            installWatch.Tick+=async (s,e)=>{if(!Ready && !busy && initialized && !IsDisposed && !previewOpen)await InspectChange();};
-            refresh.Tick+=async (s,e)=>{await PollUsage(false);};
+            installWatch.Tick+=async (s,e)=>{if(Visible && !Ready && !busy && initialized && !IsDisposed && !previewOpen)await InspectChange();};
+            refresh.Tick+=async (s,e)=>{if(Visible)await PollUsage(false);};
             FormClosing+=(s,e)=>{
+                if(e.CloseReason==CloseReason.WindowsShutDown)return;
+                if(!exiting && TrayEnabled && e.CloseReason==CloseReason.UserClosing){
+                    e.Cancel=true;
+                    HideToTray();
+                    return;
+                }
                 if(updateTask!=null){
                     if(launcherUpdate!=null && launcherUpdate.cancellable)updateTask.Cancel();
                     Tip("正在处理启动器更新，请稍候。");e.Cancel=true;return;
                 }
-                if(previewStop!=null){previewClosing=true;previewStop.Cancel();e.Cancel=true;return;}
-                if(diagnosticStop!=null){diagnosticStop.Cancel();e.Cancel=true;return;}
-                if(historyTask!=null){StopHistory();e.Cancel=true;return;}
+                if(previewStop!=null){previewClosing=true;previewStop.Cancel();Tip("正在停止预览，完成后将退出。");e.Cancel=true;return;}
+                if(diagnosticStop!=null){diagnosticStop.Cancel();Tip("正在停止检查，请稍后退出。");e.Cancel=true;return;}
+                if(historyTask!=null){StopHistory();Tip("正在处理对话与配置，请稍后退出。");e.Cancel=true;return;}
                 if(toolProgress!=""){Tip("正在处理本机设置，请稍后关闭。");e.Cancel=true;return;}
                 if(packageTask!=null){
                     if(packageProgress!=null && packageProgress.cancellable)packageTask.Cancel();
@@ -95,7 +101,9 @@ namespace AIWhale {
         async void Open(object sender,EventArgs args){
             try {
                 var env=await CoreWebView2Environment.CreateAsync(null,IO.Data("WebView"),null);
+                if(IsDisposed || Disposing)return;
                 await view.EnsureCoreWebView2Async(env);
+                if(IsDisposed || Disposing)return;
                 var core=view.CoreWebView2;
                 var settings=core.Settings;
                 settings.AreDevToolsEnabled=false;
@@ -127,9 +135,10 @@ namespace AIWhale {
                     .Replace("data-theme=\"dark\"","data-theme=\"light\"");
                 core.NavigateToString(html);
             }catch(Exception){
+                if(IsDisposed || Disposing)return;
                 if(MessageBox.Show("需要 Microsoft Edge WebView2 运行时。是否打开微软官方下载页面？","AI Whale",MessageBoxButtons.YesNo)==DialogResult.Yes)
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/"){UseShellExecute=true});
-                Close();
+                ExitLauncher();
             }
         }
         void Send(string type,object data){
@@ -147,7 +156,7 @@ namespace AIWhale {
             // being checked for exclusive access or expose a half-written route.
             if(activeSwitch==null || sharedView==null){
                 locale=null;
-                if(Ready)try{locale=Language.Status(SharedConfig.Home(false));}catch{}
+                if(Ready)try{locale=Language.Status(SharedConfig.Home(false),prefs);}catch{}
                 sharedView=SharedConfig.View(nativeReport);
             }
             Send("state",new {
@@ -179,7 +188,7 @@ namespace AIWhale {
                 if(latest=="")updateLabel="已关闭自动检查更新";
                 return;
             }
-            checking=true;updateLabel="正在检查 GitHub 正式版…";Render();
+            checking=true;updateLabel="正在检查 AI Whale 正式版…";Render();
             try {
                 var r=await Task.Run(()=>Updates.Latest());
                 latest=Updates.IsNewer(r,Build.Version)?r.tag_name:"";

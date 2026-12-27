@@ -7,8 +7,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace AIWhale {
-    // Only paths recorded by this launcher are ownership evidence. A command
-    // found in config.toml or supplied by WebView is never trusted as such.
+    // Only a local owner can attest an active grant or authorize uninstall.
+    // A guarded relaunch can also replace a verified leftover registration.
     internal static class ImageRegistration {
         sealed class Owner {
             public string home {get;set;}
@@ -63,10 +63,12 @@ namespace AIWhale {
         }
         internal static byte[] Plain(string home,byte[] before){
             var owner=Load();
-            if(owner==null || !Same(owner.home,home))return before;
-            var text=IO.Utf8.GetString(before);
+            if(owner!=null && !Same(owner.home,home))return before;
+            string text;
+            try{text=IO.Utf8.GetString(before);}
+            catch(System.Text.DecoderFallbackException){return before;}
             if(!ImageMcpConfig.Marked(text))return before;
-            try{return IO.Utf8.GetBytes(Strip(text,owner));}
+            try{return IO.Utf8.GetBytes(ImageMcpConfig.RemoveManaged(text,Trusted));}
             catch(Notice){
                 // A manually edited, valid entry has become user-owned.
                 // Keep it verbatim and let the image preflight report conflict.

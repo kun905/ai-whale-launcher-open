@@ -74,6 +74,7 @@ namespace AIWhale {
                 "Codex 本机位置",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
         async Task ChooseInstallation(Installation selected){
+            var priorPath=desktop.PathName;
             ProgramChoices.Verify(selected);
             await Task.Run(()=>Packages.RequireTrusted(selected.App));
             if(IsDisposed)return;
@@ -82,7 +83,17 @@ namespace AIWhale {
             lastScan="";
             Send("installed",desktop.Channel);
             Tip("已记住 "+Path.GetFileName(desktop.PathName)+" "+desktop.Version+"，下次启动生效。");
-            await ResumeAccount();
+            await AfterProgramChoice(priorPath);
+        }
+        async Task AfterProgramChoice(string priorPath){
+            if(!Ready || String.Equals(priorPath,desktop.PathName,StringComparison.OrdinalIgnoreCase)){
+                await ResumeAccount();
+                return;
+            }
+            provider=Provider.LegacyState();
+            if(prefs.mode=="relay")await RefreshUsage();
+            else await CheckOfficial();
+            await LaunchOrOffer("已选择另一个 Codex 版本。重启后将使用所选程序。");
         }
         async Task SelectDesktop(string kind){
             if(kind!="file" && kind!="folder")return;

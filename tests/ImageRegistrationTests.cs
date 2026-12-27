@@ -180,11 +180,51 @@ namespace AIWhale {
                     ImagePreference.Read(account,session,home)!=null,
                     "other installer cannot detach active image MCP");
                 var owner=IO.Data("image-owner.dpapi");
-                var savedOwner=File.ReadAllBytes(owner);
+                Test(ImageRegistration.Plain(other,active)==active,"a different home cannot adopt the image registration");
                 File.Delete(owner);
                 Test(Denied(()=>ImageRegistration.Uninstall(idle,ImageRegistration.Installation)) &&
                     provider.Read().SequenceEqual(active),"uninstall refuses to ignore an active grant without ownership evidence");
-                File.WriteAllBytes(owner,savedOwner);
+                // A deleted install can leave Codex with the last registration but
+                // without the local owner or even the versioned helper directory.
+                File.Delete(oldExe);
+                IO.Write(file,oldConfig,active);
+                var orphan=IO.Utf8.GetString(oldConfig);
+                var unmanaged=ImageMcpConfig.Plan(original,Path.Combine(scratch,"external","WhaleImageMcp.exe"));
+                foreach(var unsafeText in new[]{unmanaged,orphan.Replace(oldHash,"not-a-digest"),
+                    orphan.Replace("stdio","custom"),orphan+"enabled = false\n",orphan.Replace("# <<<","# invalid"),
+                    orphan.Replace("# >>>","# invalid"),orphan+"\n# >>> AI Whale launcher / image MCP v1\n",
+                    "notes='''"+ImageMcpConfig.Plan("",oldExe)+"'''",
+                    "[mcp_servers.ai_whale_image]\ncommand='"+oldExe+"'\nargs=['stdio']\n"}){
+                    var bytes=IO.Utf8.GetBytes(unsafeText);
+                    Test(ImageRegistration.Plain(home,bytes)==bytes,"never adopt foreign, ambiguous or customized image settings");
+                }
+                var preflight=IO.Utf8.GetString(ImageRegistration.Plain(home,provider.Read()));
+                Test(!ImageMcpConfig.Marked(preflight) && Provider.SharedPlain(preflight)==original &&
+                    !File.Exists(owner) && provider.Read().SequenceEqual(oldConfig) && !ImageRegistration.Applied(home,pref),
+                    "reinstall preflight recognizes a leftover image block without writing or authorizing it");
+                using(ImageMcp.Prepare(home,preflight)){}
+                launch();
+                Test(ImageRegistration.Applied(home,pref) && provider.Read().SequenceEqual(active) &&
+                    !File.Exists(oldExe) && IO.Unprotect(SharedConfig.ArchiveFor(home,oldConfig)).SequenceEqual(oldConfig),
+                    "reinstall archives the original and replaces only the obsolete image helper");
+                IO.Write(file,oldConfig,active);
+                launch();
+                Test(provider.Read().SequenceEqual(active),"a stale owner for a different helper build is repaired");
+                // Codex CLI appends a new tool before the closing image marker.
+                const string added="\n# added by Codex\n[mcp_servers.reader]\ncommand = 'reader'\n[projects.'D:\\demo']\ntrust_level = 'trusted'\n";
+                const string imageEnd="# <<< AI Whale launcher / image MCP v1";
+                var moved=orphan.Replace(imageEnd,added+imageEnd).Replace("args = [\"stdio\"]","args=['stdio']").TrimEnd();
+                IO.Protect(owner,IO.Utf8.GetBytes("{}"));
+                IO.Write(file,IO.Utf8.GetBytes(moved),active);
+                launch();
+                Test(ImageRegistration.Applied(home,pref) && File.ReadAllText(file).Contains(added) &&
+                    !File.ReadAllText(file).Contains(oldHash),"cleared owner and moved end marker preserve intervening tables");
+                ImageRegistration.Uninstall(idle,ImageRegistration.Installation);
+                Test(!ImageMcpConfig.Marked(File.ReadAllText(file)) && File.ReadAllText(file).Contains(added),
+                    "recovered registration can be uninstalled without deleting the user's MCP or projects");
+                ImagePreference.Save(account,session,ImageFirst,false,home);
+                File.WriteAllBytes(file,active);
+                launch();
                 Test(Denied(()=>ImageRegistration.Remove(()=>{throw new Notice("busy");})) &&
                     !ImageRegistration.Applied(home,pref) && provider.Read().SequenceEqual(active),
                     "running Codex blocks TOML cleanup but not local deactivation");

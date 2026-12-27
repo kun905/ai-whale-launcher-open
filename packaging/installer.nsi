@@ -65,7 +65,7 @@ Var LauncherGuard
   Pop $1
   ${If} $0 P= 0
   ${OrIf} $1 = 183
-    MessageBox MB_ICONEXCLAMATION|MB_OK "请先关闭 AI Whale 启动器，等待其他安装或卸载操作完成后重试。" /SD IDOK
+    MessageBox MB_ICONEXCLAMATION|MB_OK "请右键点击系统托盘中的 AI Whale 图标，选择「退出」。等待其他安装或卸载操作完成后重试。" /SD IDOK
     SetErrorLevel 3
     Abort
   ${EndIf}
@@ -84,7 +84,7 @@ Var LauncherGuard
   System::Call 'kernel32::OpenMutexW(i 0x100000,i 0,w "Local\AIWhaleLauncher.Main") p .r0'
   ${If} $0 P<> 0
     System::Call 'kernel32::CloseHandle(p r0)'
-    MessageBox MB_ICONEXCLAMATION|MB_OK "请先退出 AI Whale 启动器，然后重试。" /SD IDOK
+    MessageBox MB_ICONEXCLAMATION|MB_OK "请右键点击系统托盘中的 AI Whale 图标，选择「退出」后重试。" /SD IDOK
     SetErrorLevel 3
     Abort
   ${EndIf}
@@ -276,7 +276,7 @@ Section "${NAME}"
   SetErrorLevel 0
   Goto installed
   write_failed:
-    MessageBox MB_ICONEXCLAMATION|MB_OK "安装未完成。请关闭启动器并检查文件占用、目录权限和磁盘空间后重试。" /SD IDOK
+    MessageBox MB_ICONEXCLAMATION|MB_OK "安装未完成。请从系统托盘右键退出启动器，并检查文件占用、目录权限和磁盘空间后重试。" /SD IDOK
     SetErrorLevel 5
     Abort
   installed:
@@ -294,7 +294,7 @@ Section "Uninstall"
   IfErrors cleanup_failed
   StrCmp $1 0 cleanup_done
   cleanup_failed:
-    MessageBox MB_ICONEXCLAMATION|MB_OK "无法核对安装或移除生图入口，卸载已停止。请先退出 Codex，在启动器中关闭生图并退出启动器，等待更新完成后重试。" /SD IDOK
+    MessageBox MB_ICONEXCLAMATION|MB_OK "无法核对安装或移除生图入口，卸载已停止。请先退出 Codex，在启动器中关闭生图，再从系统托盘右键退出启动器，等待更新完成后重试。" /SD IDOK
     SetErrorLevel 4
     Abort
   cleanup_done:

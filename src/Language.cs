@@ -21,6 +21,32 @@ namespace AIWhale {
             public bool managed {get;set;}
             public bool changed {get;set;}
             public bool unavailable {get;set;}
+            public string pending {get;set;}
+        }
+        // The desktop may still be editing config.toml. Store only the
+        // requested locale and its original state until a guarded launch.
+        internal sealed class Pending {
+            public string homeKey {get;set;}
+            public string before {get;set;}
+            public bool chinese {get;set;}
+        }
+        internal static Pending Queued(Preferences prefs,string home){
+            var next=prefs==null?null:prefs.pendingLanguage;
+            return next!=null && next.homeKey==Path.GetFileName(Record(home))?next:null;
+        }
+        internal static void Queue(Preferences prefs,string home,bool? chinese){
+            var old=prefs.pendingLanguage;
+            prefs.pendingLanguage=chinese.HasValue?new Pending{
+                homeKey=Path.GetFileName(Record(home)),before=ReadLocaleOverride(new Provider(home).Read()),chinese=chinese.Value
+            }:null;
+            try{prefs.Save();}catch{prefs.pendingLanguage=old;throw;}
+        }
+        internal static bool ApplyPending(string cli,string home,Pending next){
+            var cfg=new Provider(home);
+            if(next==null || next.homeKey!=Path.GetFileName(Record(home)) ||
+               ReadLocaleOverride(cfg.Read())!=next.before)return false;
+            Sync(cli,home,cfg.State()=="relay",next.chinese);
+            return true;
         }
         static string Record(string home){
             return IO.Data("locale-"+IO.Hash(IO.Utf8.GetBytes(Path.GetFullPath(home).ToUpperInvariant())).Substring(0,32)+".dpapi");
@@ -51,12 +77,14 @@ namespace AIWhale {
             if(value==null || !IsLocale(value))throw new Notice("语言设置格式不受支持，原设置已保留。");
             return value;
         }
-        internal static View Status(string home){
+        internal static View Status(string home,Preferences prefs=null){
             try{
                 Provider.CheckDirectory(home);
                 var current=ReadLocaleOverride(new Provider(home).Read());
                 var managed=ReadManagedLocale(home);
-                return new View{chinese=current==Chinese,managed=managed!=null,changed=managed!=null && current!=managed.appliedLocale};
+                var next=Queued(prefs,home);
+                return new View{chinese=current==Chinese,managed=managed!=null,changed=managed!=null && current!=managed.appliedLocale,
+                    pending=next==null?null:next.chinese?"chinese":"restore"};
             }catch{return new View{unavailable=true};}
         }
         // Codex keeps trailing file comments at EOF. If the managed provider

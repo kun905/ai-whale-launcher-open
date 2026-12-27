@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4faf9">
+  <meta name="description" content="下载 AI Whale 启动器 Windows x64 正式版。提供安装包、便携包、对应源码和 SHA-256 校验文件，无需登录。">
+  <title>下载 AI Whale 启动器 v__VERSION__ · Windows x64</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0; min-height: 100vh; color: #11191b;
+      font: 16px/1.7 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(ellipse 70% 42% at 50% 0, #ddf5ef, transparent),
+                  linear-gradient(#f4faf9, #fff 76%);
+    }
+    main { width: min(100% - 36px, 680px); margin: auto; padding: clamp(32px, 8vh, 88px) 0 24px }
+    header, footer { text-align: center }
+    .mark { display: block; width: min(100%, 480px); margin: auto }
+    h1 { font-size: clamp(25px, 5vw, 42px); margin: 16px 0 8px; line-height: 1.3; letter-spacing: -.035em }
+    p { margin: 0; color: #465a60 }
+    .platform { font-size: 14px }
+    .version { display: inline-block; margin-right: 10px; color: #106555; font-weight: 600 }
+    .version::before {
+      content: ""; display: inline-block; vertical-align: 2px;
+      width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #149479;
+    }
+    .downloads { margin: 30px 0 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px }
+    a { color: inherit; text-underline-offset: 4px }
+    a:focus-visible { outline: 3px solid #007d71; outline-offset: 4px }
+    .package {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 20px 24px; border: 1px solid #cedddc; border-radius: 18px;
+      background: #fff; box-shadow: 0 6px 16px #172c2c08; text-decoration: none;
+    }
+    .package:hover { border-color: #188374; background: #f3fbfa }
+    .primary { background: #11191b; border-color: #11191b; color: white }
+    .primary:hover { background: #163e3b }
+    .package strong, .package small { display: block }
+    .package strong { font-size: 19px }
+    .package small { font-size: 13px; margin-top: 2px; color: #516369 }
+    .primary small { color: #c2dfdb }
+    .package svg { width: 25px; height: 25px; flex: none }
+    .note { text-align: center; font-size: 14px }
+    aside { margin: 32px auto 12px; padding: 20px 24px; border-radius: 16px; background: #eff7f6 }
+    h2 { margin: 0 0 6px; font-size: 16px; color: #124b45 }
+    aside p { font-size: 14px; line-height: 1.85 }
+    footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 24px; color: #476062; font-size: 14px }
+    footer a { padding: 12px 0 }
+    footer a:hover { color: #007463 }
+    @media (max-width: 570px) {
+      .downloads { grid-template-columns: 1fr; gap: 10px; margin: 24px 0 14px }
+      .package { padding: 14px 20px }
+      aside { margin-top: 22px; padding: 16px 18px }
+      .note { font-size: 13px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg class="mark" viewBox="0 0 480 92" aria-hidden="true">
+        <g fill="none" stroke="#86c6bc" stroke-linecap="round">
+          <path d="M12 55Q58 55 92 32T168 50M26 59Q52 59 94 39T168 50M52 62Q70 62 100 46T168 50"/>
+          <path d="M312 50Q347 70 388 46T468 32M312 50Q349 63 388 39T452 28M312 50Q348 57 384 34T431 24"/>
+        </g>
+        <g fill="#1a9a8c">
+          <circle cx="146" cy="20" r="3"/><circle cx="330" cy="29" r="2"/>
+          <circle cx="375" cy="70" r="3"/><circle cx="78" cy="73" r="1.5"/>
+        </g>
+        <g transform="translate(180 -14) scale(.12)" fill="#101114">
+          <g transform="translate(299 240) rotate(-10)">
+            <path d="M-9 70Q-7 130 51 163L77 145Q21 127 11 70Z"/>
+            <rect x="-65.5" y="4" width="37" height="68" rx="18.5"/>
+            <rect x="-18.5" y="23" width="37" height="78" rx="18.5"/>
+            <rect x="28.5" y="4" width="37" height="68" rx="18.5"/>
+          </g>
+          <rect x="222" y="428" width="94" height="272" rx="47"/>
+          <rect x="338" y="351" width="94" height="429" rx="47"/>
+          <rect x="453" y="310" width="94" height="490" rx="47"/>
+          <rect x="569" y="351" width="94" height="429" rx="47"/>
+          <rect x="685" y="428" width="94" height="272" rx="47"/>
+          <rect fill="#fff" x="354" y="555" width="60" height="129" rx="30"/>
+          <rect fill="#fff" x="586" y="555" width="60" height="129" rx="30"/>
+          <rect fill="#969eab" x="60" y="579" width="98" height="158" rx="49" transform="rotate(-20 109 658)"/>
+          <rect fill="#969eab" x="842" y="579" width="98" height="158" rx="49" transform="rotate(20 891 658)"/>
+        </g>
+      </svg>
+      <h1>AI Whale 启动器</h1>
+      <p class="platform"><span class="version">正式版 v__VERSION__</span>Windows 10 / 11 · x64</p>
+    </header>
+    <div class="downloads">
+      <a class="package primary" href="v__VERSION__/AI-Whale-Launcher-__VERSION__-windows-x64-setup.exe" download>
+        <span><strong>下载安装版</strong><small>EXE · 推荐日常使用</small></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+        </svg>
+      </a>
+      <a class="package" href="v__VERSION__/AI-Whale-Launcher-__VERSION__-windows-x64-portable.zip" download>
+        <span><strong>下载便携版</strong><small>ZIP · 完整解压后运行</small></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+        </svg>
+      </a>
+    </div>
+    <p class="note">无需登录，可直接从本站下载。两种版本任选其一。</p>
+    <aside>
+      <h2>旧版连不上 GitHub，怎么更新？</h2>
+      <p>如果你使用的是 v0.4.5 或更早的版本，请先退出旧启动器。安装版下载后覆盖安装到原目录，便携版完整解压到新文件夹。手动升级一次后，以后就能在启动器里直接从本站更新。</p>
+    </aside>
+    <footer>
+      <a href="v__VERSION__/AI-Whale-Launcher-__VERSION__-source.zip" download>下载对应源码</a>
+      <a href="v__VERSION__/SHA256SUMS.txt" download>SHA-256 校验文件</a>
+    </footer>
+  </main>
+</body>
+</html>

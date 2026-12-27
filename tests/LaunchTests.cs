@@ -26,17 +26,27 @@ namespace AIWhale {
             File.WriteAllText(cfg,"# keep this configuration\n",IO.Utf8);
             string before=IO.HashFile(cfg);
             var active=snapshot.activeId;
+            int closeRequests=0;
+            form.RestartProbe=()=>token=>closeRequests++;
             form.DisplayTestLogins(snapshot,home);
             await WaitForControl(web,"document.querySelectorAll('#wl-list .wl-profile:enabled').length===3");
             await web.ExecuteScriptAsync("document.querySelectorAll('#wl-list .wl-profile')[2].click()");
+            await WaitForControl(web,"document.querySelector('#wl-dialog[open][data-restart]') && document.querySelector('#wl-detail').textContent.includes('官方账号')");
+            Test(await web.ExecuteScriptAsync("document.querySelector('#wl-stay').textContent==='稍后手动重启' && document.querySelector('#wl-accept').textContent==='立即重启'")=="true",
+                "switching the selected official login offers both restart choices");
+            await web.ExecuteScriptAsync("window.chrome.webview.postMessage({action:'restart-now',value:'stale'}); document.querySelector('#wl-stay').click()");
+            await WaitForControl(web,"!document.querySelector('#wl-dialog').open && document.querySelector('#wl-list .wl-profile:enabled')");
             await WaitForControl(web,"document.querySelector('#wl-target').textContent.includes('Team two')");
             Test(Preferences.Load().nativeSelection==snapshot.profiles[1].id && snapshot.activeId==active &&
                 await web.ExecuteScriptAsync("document.querySelector('#wl-official-help').textContent.includes('Team one') && document.querySelector('#wl-list').textContent.includes('待应用')")=="true",
                 "real WebView click changes pending choice without claiming an account switch");
-            Test(IO.HashFile(cfg)==before && !File.Exists(Path.Combine(home,"auth.json")) && !SharedConfig.Pending(home),
+            Test(closeRequests==0 && IO.HashFile(cfg)==before && !File.Exists(Path.Combine(home,"auth.json")) && !SharedConfig.Pending(home),
                 "selecting the second account through the native receiver leaves Codex settings untouched");
             await web.ExecuteScriptAsync("document.querySelector('#wl-list .wl-profile').click()");
             await WaitForControl(web,"document.querySelector('#wl-target').textContent.includes('本机 Codex')");
+            Test(await web.ExecuteScriptAsync("!document.querySelector('#wl-dialog').open")=="true" && closeRequests==0,
+                "returning to the actual login does not request another restart");
+            form.RestartProbe=null;
         }
         static void LaunchTests(){
             string prior=IO.Root,oldHome=Environment.GetEnvironmentVariable("CODEX_HOME");

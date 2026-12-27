@@ -37,11 +37,17 @@ bind('toast',()=>hide('toast',true))
 function confirmAction(title,text,action,fn,needsFreshUsage=false){
   label('question',title);label('detail',text);label('accept',action)
   $('dialog').dataset.requiresUsage=String(needsFreshUsage&&state.mode==='relay')
-  bind('accept',()=>{dismissConfirmation();fn()})
+  bind('accept',()=>{dismissConfirmation(true);fn()})
   $('dialog').showModal()
   $('stay').focus()
 }
-function dismissConfirmation(){
+function dismissConfirmation(accepted=false){
+  const restart=$('dialog').dataset.restart
+  if(restart){
+    delete $('dialog').dataset.restart
+    label('stay','取消')
+    if(accepted!==true)post('restart-later',restart)
+  }
   if($('dialog').open)$('dialog').close()
   delete $('dialog').dataset.market
   delete $('dialog').dataset.image
@@ -367,7 +373,7 @@ bind('language-help',()=>{
   hide('language-guide',!$('language-guide').hidden)
   $('language-help').setAttribute('aria-expanded',String(!$('language-guide').hidden))
 })
-bind('language-apply',()=>post('language',state.language?.managed?'restore':'chinese'))
+bind('language-apply',()=>post('language',state.language?.pending?'cancel':state.language?.managed?'restore':'chinese'))
 bind('source-code',()=>post('source'))
 bind('history-quick',()=>page('history'))
 function applyChosenChannel(run){
@@ -878,7 +884,7 @@ bind('market-rescan',()=>requestMarket('scan'))
 bind('update',()=>showSheet('version'));bind('check',()=>post('check'));bind('releases',()=>post('releases'))
 const updatePanel=$('launcher-update'),launcherVersion=$('update').textContent
 const separateRelease=s=>s.portable===false&&launcherVersion.includes('-beta.')
-const updatePhases={prepare:'正在核对版本',download:'正在下载更新',verify:'正在验证更新包',install:'正在准备安装',restart:'正在准备重启'}
+const updatePhases={prepare:'正在核对版本',fallback:'正在切换备用线路',download:'正在下载更新',verify:'正在验证更新包',install:'正在准备安装',restart:'正在准备重启'}
 let stoppingUpdate=false,updateOrigin='launch'
 function enterUpdate(){
   updateOrigin=pages.find(id=>!$(id).hidden)||'launch'
@@ -926,7 +932,7 @@ function drawLauncherUpdate(step){
     meter.value=complete?1:done
   }else meter.removeAttribute('value')
   const detail=download?(measured?mb(done)+' / '+mb(total):'已下载 '+mb(done)):
-    phase==='restart'?'即将退出当前启动器':phase==='install'?'等待更新程序就绪':phase==='verify'?'检查文件完整性':'检查发布签名'
+    phase==='restart'?'即将退出当前启动器':phase==='install'?'等待更新程序就绪':phase==='verify'?'检查文件完整性':phase==='fallback'?'将从 GitHub 重新下载':'检查发布签名'
   label('update-bytes',detail)
   label('update-hint',stoppingUpdate?'正在停止更新，当前版本将保留。':separate?'将单独安装并打开正式版，保留当前测试版。':
     '验证通过后将自动安装并重新打开启动器。')
@@ -1566,13 +1572,13 @@ function drawTools(s){
   drawHistory(s,scope)
   const lang=s.language||{unavailable:true}
   const status=lang.unavailable?'无法读取设置':lang.changed?'已手动更改':lang.chinese?'简体中文':'使用原语言'
-  const summary=status+' · 重启 Codex 后生效'
+  const summary=lang.pending?(lang.pending==='chinese'?'简体中文':'恢复原语言')+' · 下次从启动器打开时生效':status+' · 重启 Codex 后生效'
   const applying=s.toolProgress?.includes('语言')
   label('language-summary',applying?s.toolProgress:summary)
   $('language-summary').title=summary
   const action=lang.changed?'保留更改':lang.managed?'恢复原语言':lang.chinese?'已是中文':'设为中文'
-  label('language-apply',action)
-  $('language-apply').disabled=s.busy || lang.unavailable || (lang.chinese&&!lang.managed)
+  label('language-apply',lang.pending?'取消更改':action)
+  $('language-apply').disabled=s.busy || lang.unavailable || (!lang.pending&&lang.chinese&&!lang.managed)
   const detail=(!applying&&s.toolProgress)||'检查官方目录与 Git 来源'
   label('market-summary',detail)
   $('market-summary').title=detail
@@ -1731,6 +1737,16 @@ bind('primary',()=>{
 })
 bridge.addEventListener('message',e=>{
   const {type,data}=e.data
+  if(type==='restart-question'){
+    if($('dialog').open)dismissConfirmation()
+    hide('toast',true);hide('sheet-note',true)
+    $('dialog').dataset.restart=data.id
+    label('stay','稍后手动重启')
+    confirmAction('现在重启 Codex 吗？',data.reason+
+      '\n\n请先保存工作，等待正在运行的任务完成。选择稍后重启时，请自行退出 Codex，再从启动器打开。',
+      '立即重启',()=>post('restart-now',data.id))
+    return
+  }
   if(type==='state'){
     const changed=state?.mode==='relay'&&(state.usage?.scope!==data.usage?.scope||
       state.connected!==data.connected||state.account?.group_id!==data.account?.group_id)
