@@ -1,4 +1,4 @@
-AI Whale 启动器 · v0.4.4 · Windows x64 正式版
+AI Whale 启动器 · v0.4.5 · Windows x64 正式版
 
 新版首页
 
@@ -146,7 +146,7 @@ AI Whale 账号
 
 源码与许可
 
-本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.4.4-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
+本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.4.5-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
 项目仓库 https://github.com/kun905/ai-whale-launcher-open
 
 AI Whale 是独立第三方工具，与 OpenAI 和 Microsoft 无隶属关系。

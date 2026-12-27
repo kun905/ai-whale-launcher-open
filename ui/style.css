@@ -1034,6 +1034,13 @@ body{
 #wl-stage{position:relative;display:grid;place-items:center;margin:0 auto clamp(8px,2.4vh,30px)}
 #wl-mascot{width:clamp(142px,25vh,205px);aspect-ratio:1;position:relative;touch-action:manipulation;border-radius:24px}
 #wl-mascot:disabled{opacity:1}
+#wl-mascot[data-pointing]{pointer-events:none}
+#wl-mascot[data-pointing]>svg{will-change:transform}
+#wl-stage:has([data-pointing]) #wl-flecks{visibility:hidden}
+#wl-home-update .wl-release-action{
+ text-shadow:0 0 10px rgb(101 232 255 / var(--wl-point,0));
+ transform:scale(calc(1 + .045 * var(--wl-point,0)))
+}
 #wl-mascot svg{display:block;overflow:visible}
 #wl-flecks{pointer-events:none;position:absolute;inset:0}
 #wl-flecks i{position:absolute;opacity:.68;animation:wl-drift 3s ease-in-out infinite alternate}

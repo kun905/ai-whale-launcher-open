@@ -1,11 +1,11 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.4.4**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.4.5**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://github.com/kun905/ai-whale-downloads/releases/latest) · [开源许可与来源](NOTICE.md)
 
 ### 新版首页
 
 - AI Whale 账号默认通过系统浏览器登录。点「在此窗口登录」也可输入邮箱和密码，或前往注册、找回密码。
-- 发现新版本时，首页横幅会显示像素鲲和流动的细线。下载进度显示在首页，可在下载期间取消。
+- 发现新版本时，首页横幅会显示像素鲲和流动的细线。小鲸鱼会跃向「更新并重启」，抬鳍提醒后回到原位。每次打开启动器，同一版本只提醒一次。关闭动效后保留静态横幅。下载进度显示在首页，可在下载期间取消。
 
 - 在「官方账号」和「AI Whale 账号」之间切换时，中央的鲸鱼和 ChatGPT 图标会相互变形。切换页签只改变选择，启动或在「对话与项目」确认切换后才会应用。系统关闭动画时直接切换。
 - 首次登录后，点击「选择价格分组」设置本机的文本渠道。未选择时点击「启动 Codex」，会高亮分组入口并显示提示。选好后再点击启动。薄荷绿叶片代表低价，银蓝方块代表标准，金色钻石代表高阶。勾选标记表示当前分组。点「AI 生图」打开开关和模型列表，也可以用旁边的开关快速启停。开通授权或检测到个人生图 Skill 时，请先核对提示。点空白处、右上角 × 或按 Esc 可关闭弹窗。
@@ -189,7 +189,7 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.4.4-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成正式安装包和便携包，不会改写其他版本的更新清单。
+使用本次构建配套的 `AI-Whale-Launcher-0.4.5-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成正式安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 

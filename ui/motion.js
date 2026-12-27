@@ -322,11 +322,28 @@ const WhaleMotion = (() => {
       }
       // Add a local gesture to the idle pose so breathing and tail motion
       // stay continuous. Never borrow launch, success or error animations.
-      let wink=0,raise=0,hand=0,spark=0
+      let wink=0,raise=0,hand=0,spark=0,extend=0
       if(gesture&&!reduced){
         const {name,t:p,side}=gesture
         blink+=ease(p/.12)*(1-ease((p-.86)/.14))*(1-blink)
-        if(name==='wink'){
+        if(name==='point'){
+          const prep=pulse(p,0,.12),dash=pulse(p,.075,.36),back=pulse(p,.72,.99)
+          const reach=ease((p-.27)/.11)*(1-ease((p-.68)/.1))
+          const tap=gesture.tap
+          const stride=Math.sin(6*tau*p)*(dash+back)
+          y+=32*prep-18*tap+20*pulse(p,.91,1)
+          stretch+=-.1*prep+.07*dash-.06*pulse(p,.91,1)
+          tilt+=12*dash-10*back+4*stride-6*reach-3*tap
+          wag+=23*stride+10*reach
+          flap+=28*stride-14*reach
+          blink*=1-.9*prep-.92*pulse(p,.69,.75)
+          wink=pulse(p,.54,.65)
+          look+=11*reach
+          raise=264*reach+88*tap
+          hand=-14*reach+6*tap
+          extend=.35*reach+.32*tap
+          spark=tap
+        }else if(name==='wink'){
           const up=ease(p/.24)*(1-ease((p-.64)/.33))
           const wave=Math.sin((p-.19)*tau*2.6)*up
           wink=ease((p-.12)/.1)*(1-ease((p-.51)/.14))
@@ -388,12 +405,12 @@ const WhaleMotion = (() => {
       const alt=state==='thinking'&&!reduced?11*s:0
       const fin=side=>{
         const near=gesture?.side===side
-        return (near?'translate(0 '+(-raise)+') ':'')+around(109,658,flap-side*alt+(near?hand:0))
+        return (near?'translate(0 '+(-raise)+') ':'')+around(109,658,flap-side*alt+(near?hand:0),1,near?1+extend:1)
       }
       left.setAttribute('transform',fin(-1))
       right.setAttribute('transform',mirror+' '+fin(1))
       if(spark){
-        const x=gesture.side===1?880:120
+        const x=gesture.name==='point'?991:gesture.side===1?880:120
         stars.setAttribute('transform','translate('+x+' 207) scale('+(spark*.68)+') translate(-749 -198)')
       }else if(stars.hasAttribute('transform'))stars.removeAttribute('transform')
       ;[...stars.children].forEach((star,i)=>star.setAttribute('opacity',state==='image'?(reduced?1:pulse(t,.04+i*.3,.68+i*.3)):i?0:spark))
@@ -415,7 +432,7 @@ const WhaleMotion = (() => {
     }
   }
   const originalTransform=original.match(/<g transform="([^"]+)/)[1]
-  return {mount,states,once,reactions}
+  return {mount,states,once,reactions,ease,pulse}
 })()
 // Each bar and the tail supplies one strand. The two cubic bends,
 // elbow and tip stay in the same order from straight stroke to knot.
@@ -540,7 +557,58 @@ function connectWhaleLogo(){
   function schedule(){
     if(!request&&!document.hidden)request=requestAnimationFrame(tick)
   }
-  function renderMascot(now){
+  // Run once per offered version in this window, after the home view settles.
+  const banner=document.getElementById('wl-home-update')
+  const action=banner.querySelector('.wl-release-action')
+  const seen=new Set()
+  let offer='',cue=null
+  function stopCue(){
+    if(!cue)return
+    cue=null
+    delete mascot.dataset.pointing
+    mascot.firstElementChild.style.transform=''
+    action.style.removeProperty('--wl-point')
+  }
+  function pointToUpdate(now){
+    if(!offer||(!cue&&seen.has(offer)))return false
+    if(document.hidden||intro||disabled||busy||updating||mode!=='idle'||mascot.dataset.reaction||
+       !mascot.offsetWidth||banner.disabled||!banner.offsetWidth||document.querySelector('dialog[open]')){
+      stopCue()
+      return false
+    }
+    if(!cue){
+      seen.add(offer)
+      // Continue from the visible pose, including the whale at the end
+      // of the splash. Only restore the selected account mark on return.
+      cue={start:now,from:phase}
+      mascot.dataset.pointing=offer
+    }
+    const elapsed=now-cue.start
+    const turn=cue.from*520
+    const duration=3080
+    if(elapsed>=turn+duration+goal*520){stopCue();return false}
+    const {ease:smooth,pulse}=WhaleMotion
+    const p=Math.max(0,Math.min(1,(elapsed-turn)/duration))
+    const shape=cue.from*(1-smooth(elapsed/Math.max(1,turn)))+goal*smooth((elapsed-turn-duration)/520)
+    // Measure the stationary button, moving only its artwork. This also
+    // tracks a resize without moving the account controls or covering the CTA.
+    const home=mascot.getBoundingClientRect(),target=action.getBoundingClientRect()
+    const size=Math.min(108,home.width)
+    const dx=target.left+target.width*.36-size*.39-home.left-home.width/2
+    const dy=banner.getBoundingClientRect().bottom+size*.406-home.top-home.height/2
+    const move=smooth((p-.085)/.25)-smooth((p-.735)/.24)
+    const arc=4*move*(1-move)
+    const x=dx*move+(p<.5?-15:18)*arc
+    const y=dy*move-arc*(p<.5?13:5)
+    const scale=1+(size/home.width-1)*move
+    mascot.firstElementChild.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')'
+    const point={name:'point',side:1,t:p,tap:pulse(p,.38,.50)+pulse(p,.535,.655)}
+    drawAccount('idle',Math.max(0,now-start),false,shape,point)
+    action.style.setProperty('--wl-point',point.tap)
+    return true
+  }
+  function renderMascot(now,allowCue=false){
+    if((cue||allowCue)&&pointToUpdate(now))return
     if(updating){
       drawAccount(progress===null?'loading':'download',now,disabled,0,null,progress)
       return
@@ -554,16 +622,17 @@ function connectWhaleLogo(){
     request=0
     if(document.hidden||!drawAccount)return
     const still=disabled
+    if(cue&&!mascot.offsetWidth)stopCue()
     if(updating){
       if(now-last>=25||still){last=now;renderMascot(now)}
-    }else if(!intro&&mascot.offsetWidth&&(now-last>=40||still||phase!==goal||mascot.dataset.reaction)){
+    }else if(!intro&&mascot.offsetWidth&&(now-last>=40||still||cue||offer&&!seen.has(offer)||phase!==goal||mascot.dataset.reaction)){
       const dt=Math.max(0,now-lastMorph)
       phase=still?goal:phase+Math.sign(goal-phase)*Math.min(Math.abs(goal-phase),dt/changeTime)
-      renderMascot(now)
+      renderMascot(now,true)
       last=now
     }
     lastMorph=now
-    if(!still&&(updating||(!intro&&mascot.offsetWidth&&(phase!==1||goal!==1||mascot.dataset.reaction))))schedule()
+    if(!still&&(updating||(!intro&&mascot.offsetWidth&&(cue||phase!==1||goal!==1||mascot.dataset.reaction))))schedule()
   }
   function show(next){
     if(updating)return
@@ -639,7 +708,7 @@ function connectWhaleLogo(){
   // Only the first visible frame plays the full-screen introduction.
   // A tap never posts to the native bridge or replaces the home screen.
   mascot.addEventListener('click',event=>{
-    if(disabled||intro||busy||!mascot.offsetWidth||document.querySelector('dialog[open]'))return
+    if(disabled||intro||busy||cue||!mascot.offsetWidth||document.querySelector('dialog[open]'))return
     if(launchUntil&&mode!=='thinking')return
     if(mode==='thinking'){
       clearTimeout(timer)
@@ -650,13 +719,17 @@ function connectWhaleLogo(){
     schedule()
   })
   mascot.addEventListener('pointerenter',()=>{
-    if(!disabled&&!busy&&!intro&&!mascot.dataset.reaction&&phase===0&&goal===0&&mode==='idle')once('thinking')
+    if(!disabled&&!busy&&!intro&&!cue&&!mascot.dataset.reaction&&phase===0&&goal===0&&mode==='idle')once('thinking')
   })
   // The launch surface can return from a secondary page without new bridge state.
   new ResizeObserver(()=>{if(!mascot.offsetWidth)play.stop();schedule()}).observe(mascot)
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){play.stop();finishIntro()}})
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopCue();play.stop();finishIntro()}})
+  document.addEventListener('close',schedule,true)
   function sync(s,systemReduced){
     disabled=!!s.reduceMotion||systemReduced
+    if(offer!==s.latest||disabled)stopCue()
+    offer=s.latest||''
+    if(offer&&(disabled||s.launcherUpdate))seen.add(offer)
     busy=!!(s.busy||s.code||s.authTitle||s.launcherUpdate)
     if(busy)play.stop()
     mascot.disabled=disabled
@@ -670,6 +743,7 @@ function connectWhaleLogo(){
     }
     const target=s.mode==='relay'?0:1
     if(goal!==target){
+      stopCue()
       play.stop()
       mascot.setAttribute('aria-label',target?'轻触 ChatGPT 图标':'和小鲸鱼互动')
       if(goal===undefined||disabled||!mascot.offsetWidth&&!intro)phase=target
@@ -691,6 +765,7 @@ function connectWhaleLogo(){
   document.addEventListener('visibilitychange',schedule)
   return {sync,respond:name=>{if(!disabled&&goal===0)once(name)},launch:()=>once('launch'),meter(value){
     if(!updating){
+      stopCue()
       finishIntro()
       play.stop()
       clearTimeout(timer)
