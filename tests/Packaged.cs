@@ -43,6 +43,70 @@ internal static class Packaged {
             }
         }
     }
+    // Drive the actual embedded page with a synthetic account. Only the current
+    // choices are clicked, so these steps never request a group or model change.
+    static async Task<bool> LauncherSheets(Form form,Func<string,Task<string>> js){
+        const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        var send=form.GetType().GetMethod("Send",flags);
+        var render=form.GetType().GetMethod("Render",flags);
+        Func<bool,object> view=quiet=>new {
+            version="26.1218.6710.0",channel="msix",mode="relay",connected=true,dark=true,
+            verified=true,reduceMotion=quiet,profiles=new object[0],code="",latest="",portable=true,
+            shared=new { mode="direct" },language=new { chinese=false,managed=false },
+            usage=new {scope="test-only",state="ready",canChange=true,canLaunch=true},
+            account=new {name="Test",email="user@example.invalid",balance=1,today=0,group_id=6,enabled=true,groups=new[]{
+                new {id=3,name="GPT Plus",subscription=false,rate=0.15},
+                new {id=6,name="GPT Pro",subscription=false,rate=0.35},
+                new {id=25,name="GPT Pro 200",subscription=false,rate=0.7}}},
+            image=new { enabled=true,available=true,canSubmit=true,model="",models=new[]{
+                "gpt-image-2.5-flare","gpt-image-2.6-sunburst","gpt-image-2","gpt-image-2.5-sunburst","gpt-image-2.6-flare"}}
+        };
+        try{
+            send.Invoke(form,new object[]{"state",view(true)});
+            for(int i=0;i<30;i++){
+                await Task.Delay(50);
+                if(await js("document.getElementById('wl-summary').textContent.includes('0.35×')")!="true")continue;
+                if(await js("document.getElementById('wl-mascot').disabled")!="true")return false;
+                send.Invoke(form,new object[]{"state",view(false)});
+                await Task.Delay(80);
+                return await js(@"(()=>{
+                    const f=id=>document.getElementById('wl-'+id)
+                    const dialog=f('sheet')
+                    const home=()=>!f('launch').hidden && f('history').hidden && f('tools').hidden && !document.querySelector('.cx-side')
+                    const active=name=>home() && dialog.matches(':modal') && dialog.dataset.view===name
+                    const mascot=f('mascot')
+                    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+                    mascot.click()
+                    if(!home() || document.querySelector('.wl-intro') || mascot.disabled!==reduced ||
+                       (reduced?!!mascot.dataset.reaction:mascot.dataset.reaction!=='wink'))return false
+                    f('details').click()
+                    if(!active('groups') || f('tiers').children.length!==3)return false
+                    const icons=[...f('tiers').querySelectorAll('.wl-tone')]
+                    if(icons.map(b=>b.dataset.tier).join(',')!=='leaf,cube,diamond'||
+                       new Set(icons.map(b=>getComputedStyle(b).backgroundImage)).size!==3||
+                       f('option-icon').dataset.tier!=='cube')return false
+                    const selected=f('tiers').querySelector('[aria-pressed=true]')
+                    if(!selected || selected.dataset.value!=='6'||!selected.getBoundingClientRect().width)return false
+                    selected.click()
+                    if(dialog.open||!home())return false
+                    f('quick-image').click()
+                    if(!active('image')||f('image-toggle').getAttribute('aria-checked')!=='true')return false
+                    const choices=f('image-model').children
+                    if(choices.length!==6||choices[1].dataset.value!=='gpt-image-2.6-sunburst'||!choices[0].getBoundingClientRect().width)return false
+                    choices[0].click()
+                    if(dialog.open||!home())return false
+                    f('account').click()
+                    f('wallet-image').click()
+                    if(!active('image'))return false
+                    f('sheet-back').click()
+                    if(!active('wallet'))return false
+                    f('sheet-close').click()
+                    return !dialog.open && home()
+                })()")=="true";
+            }
+            return false;
+        }finally{render.Invoke(form,null);}
+    }
     static async Task<bool> Market(Func<string,Task<string>> js,string root){
         await js("window.m62=id=>document.getElementById('wl-'+id);m62('scan').click()");
         for(int scan=0;scan<2;scan++){
@@ -212,9 +276,11 @@ internal static class Packaged {
                                 "f('install').click();const row=f('program-list').querySelector('.wl-program-row[data-status=active]');"+
                                 "const ready=!!row&&row.textContent.includes(f('program-version').textContent)&&!!row.querySelector('.wl-program-path');"+
                                 "f('close-installer').click();return ready})()");
+                            bool sheets=await LauncherSheets(form,js);
+                            Console.WriteLine("home mascot, colored tiers, image models and account sheets WebView2 "+(sheets?"PASS":"FAIL"));
                             await js("document.getElementById('wl-theme').click();document.getElementById('wl-open-tools').click()");
                             await Task.Delay(250);
-                            ok=checkedProgram=="true" && await js("document.getElementById('wl-app').dataset.theme==='dark' && !document.getElementById('wl-tools').hidden && document.getElementById('wl-open-history')!==null && !!document.getElementById('wl-shared-restore')")=="true";
+                            ok=sheets && checkedProgram=="true" && await js("document.getElementById('wl-app').dataset.theme==='dark' && !document.getElementById('wl-tools').hidden && document.getElementById('wl-open-history')!==null && !!document.getElementById('wl-shared-restore')")=="true";
                             if(ok){
                                 ok=await UpdateProgress(form,js);
                                 Console.WriteLine("launcher update 50 percent and native cancel WebView2 "+(ok?"PASS":"FAIL"));

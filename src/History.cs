@@ -63,6 +63,7 @@ namespace AIWhale {
         public string id {get;set;}
         public string title {get;set;}
         public string date {get;set;}
+        internal string project;
         internal string path;
     }
     internal sealed partial class HistorySync : IDisposable {
@@ -229,6 +230,16 @@ namespace AIWhale {
             using(HistoryFile.Open(actual,false,HistorySources.IsShared(home)?home:null)){}
             return path;
         }
+        internal static string RecentProject(string cwd){
+            // Display only the final folder label already supplied by the local CLI.
+            // Never open, resolve or trust a path from a transcript.
+            string dir=(cwd??"").Replace('\\','/').TrimEnd('/');
+            if(dir=="" || dir.EndsWith(":",StringComparison.Ordinal))return "";
+            string name=dir.Substring(dir.LastIndexOf('/')+1);
+            name=Regex.Replace(name,@"[\p{Cc}\p{Cf}\s]+"," ").Trim();
+            if(name=="." || name=="..")return "";
+            return name.Length>40?name.Substring(0,Char.IsHighSurrogate(name[39])?39:40)+"…":name;
+        }
         internal static List<LocalConversation> Recent(string home,bool relay,string cli,CancellationToken cancel){
             CheckHome(home,relay);
             var list=new List<LocalConversation>();
@@ -245,7 +256,7 @@ namespace AIWhale {
                         // 2,000 short labels require JSON escape sequences.
                         if(label.Length>64)label=label.Substring(0,Char.IsHighSurrogate(label[63])?63:64)+"…";
                         if(label=="")label="本机对话 "+t.id.Substring(0,8);
-                        list.Add(new LocalConversation{id=t.id,title=label,path=path,
+                        list.Add(new LocalConversation{id=t.id,title=label,path=path,project=RecentProject(t.cwd),
                             date=DateTimeOffset.FromUnixTimeSeconds(t.updatedAt).LocalDateTime.ToString("yyyy-MM-dd")});
                     }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
                 }

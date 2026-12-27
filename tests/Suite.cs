@@ -58,6 +58,16 @@ namespace AIWhale {
             string previous=prefs.SelectedHome();
             prefs.Remove(prefs.selected);prefs.selected=prefs.profiles[0].id;prefs.Save();
             Test(Preferences.Load().SelectedHome()!=previous,"separate profile homes");
+            Test(!prefs.manualUpdates && !prefs.reduceMotion,"default updates and motion remain enabled");
+            prefs.manualUpdates=true;prefs.reduceMotion=true;prefs.Save();
+            var restoredPrefs=Preferences.Load();
+            Test(restoredPrefs.manualUpdates && restoredPrefs.reduceMotion,"launcher home preferences persist");
+            prefs.manualUpdates=false;prefs.reduceMotion=false;prefs.Save();
+            Test(HistorySync.RecentProject(@"C:\Users\test\示例项目\")=="示例项目" &&
+                 HistorySync.RecentProject("/demo/parent/project")=="project","only final project label reaches the list");
+            Test(HistorySync.RecentProject(null)=="" && HistorySync.RecentProject(@"D:\")=="" &&
+                 HistorySync.RecentProject("../..")=="" && HistorySync.RecentProject("a/b\u202ec")=="b c",
+                 "recent project labels omit roots, parent traversal and control characters");
             string dummy="awdev_"+new string('a',64);
             IO.SaveSession(dummy);
             Test(IO.ReadSession()==dummy && !Encoding.ASCII.GetString(File.ReadAllBytes(IO.SessionFile)).Contains(dummy),"user protected device session");

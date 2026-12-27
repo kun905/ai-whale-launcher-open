@@ -16,6 +16,9 @@ namespace AIWhale {
     }
     internal sealed class Preferences {
         public bool dark { get; set; }
+        // Missing fields keep the animation and update defaults of earlier versions.
+        public bool reduceMotion { get; set; }
+        public bool manualUpdates { get; set; }
         public bool historySync { get; set; }
         public bool syncProjects { get; set; }
         public bool importOriginals { get; set; }

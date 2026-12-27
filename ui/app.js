@@ -1,6 +1,7 @@
 (()=>{
 'use strict'
 const $ = id => document.getElementById('wl-'+id)
+const whaleLogo=connectWhaleLogo()
 const bridge = window.chrome.webview
 const scopedActions=new Set(['group','logout','recharge','copy-device','launch','history-list','history-open','history-now','history-import',
   'image-enable','image-confirm','image-disable','image-model'])
@@ -8,6 +9,7 @@ const post = (action,value='')=>{
   const message={action,value:String(value)}
   if(scopedActions.has(action)&&state?.mode==='relay'&&state.usage?.scope)message.scope=state.usage.scope
   bridge.postMessage(message)
+  if(action==='launch')whaleLogo.launch()
 }
 const hide = (id,hidden)=>{$(id).hidden=!!hidden}
 const label = (id,text)=>{$(id).textContent=text}
@@ -25,8 +27,11 @@ let accountPage=0,showDownloads=false
 let markets=null,marketOffset=0,marketPending=false
 const money = n=>!Number.isFinite(n)?'—':n>0&&n<.01?'<$0.01':'$'+n.toFixed(2)
 function tip(message){
-  label('toast',message);hide('toast',false)
-  clearTimeout(toastTimer);toastTimer=setTimeout(()=>hide('toast',true),4400)
+  const id=sheet.open?'sheet-note':'toast'
+  clearTimeout(toastTimer)
+  hide('toast',true);hide('sheet-note',true)
+  label(id,message);hide(id,false)
+  toastTimer=setTimeout(()=>hide(id,true),4400)
 }
 bind('toast',()=>hide('toast',true))
 function confirmAction(title,text,action,fn,needsFreshUsage=false){
@@ -46,22 +51,136 @@ function dismissConfirmation(){
 }
 bind('stay',dismissConfirmation)
 $('dialog').addEventListener('cancel',dismissConfirmation)
-const showIndicator=createSideIndicator($('nav'))
+const sheet=$('sheet')
+const panes=[...sheet.querySelectorAll('[data-pane]')]
+const titles={groups:'本机分组',image:'AI 生图',wallet:'AI Whale 账号',official:'官方账号',login:'登录 AI Whale',settings:'设置',version:'版本与更新',thread:'本机对话'}
+const systemMotion=matchMedia('(prefers-reduced-motion: reduce)')
 const pages=['launch','history','tools']
+const levelNames={3:'低价',6:'标准',25:'高阶'}
+const levelIcons={3:'leaf',6:'cube',25:'diamond'}
+const marks={
+  "user": "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-1a8 6 0 0 1 16 0v1",
+  "leaf": "M6 18C1 11 6 6 12 6q5 0 8-4c2 13-4 20-14 16Zm-3 4 5-6 6-5",
+  "cube": "m12 2 9 5v10l-9 5-9-5V7Zm0 20V12L3 7m9 5 9-5",
+  "diamond": "M6 4h12l4 6-10 11L2 10Zm-4 6h20M10 4l-2 6 4 11 4-11-2-6",
+  "check": "M4 12l5 5L20 6"
+}
+function glyph(name){
+  const svg=document.createElementNS(ns,'svg')
+  svg.setAttribute('class','wl-glyph')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  const path=document.createElementNS(ns,'path')
+  path.setAttribute('d',marks[name]);svg.append(path)
+  return svg
+}
+let previousSheet='',waitingFor='',preparingModel=false
+function endSheet(){
+  if(!sheet.open)return
+  sheet.close()
+  if(sheet.dataset.view==='thread')clearThread()
+  delete sheet.dataset.view
+  previousSheet=''
+  preparingModel=false
+  imageDraft=null
+  hide('sheet-note',true)
+  if(manage||editing){manage=false;editing='';drawProfiles()}
+}
+function showSheet(name,back=''){
+  if(!state||$('main').hidden||!Object.hasOwn(titles,name))return
+  if(name==='groups'&&!relayAccount(state))name='login'
+  if(name==='image'&&!imageOffer(state))return
+  previousSheet=back
+  sheet.dataset.view=name
+  label('sheet-title',titles[name])
+  hide('sheet-back',!back)
+  hide('sheet-note',true)
+  for(const pane of panes)pane.hidden=pane.dataset.pane!==name
+  if(name==='image'){
+    preparingModel=false
+    imageDraft=null
+    drawImage(state)
+  }
+  if(!sheet.open)sheet.showModal()
+  $('sheet-body').scrollTop=0
+  $('sheet-close').focus({preventScroll:true})
+}
+function closeSheet(){
+  if(waitingFor){
+    $(waitingFor==='login'?'cancel-pair':'cancel-official').click()
+    return
+  }
+  endSheet()
+}
+bind('sheet-close',closeSheet)
+bind('sheet-back',()=>{if(previousSheet)showSheet(previousSheet)})
+sheet.addEventListener('cancel',e=>{e.preventDefault();closeSheet()})
+sheet.addEventListener('click',e=>{
+  if(e.target!==sheet||waitingFor)return
+  const b=sheet.getBoundingClientRect()
+  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)closeSheet()
+})
 function page(name){
+  endSheet()
+  closeRecent()
   for(const pane of pages){
     const active=name===pane
     const button=$('open-'+pane)
     hide(pane,!active)
     pressed(button,active)
     button.classList.toggle('active',active)
+    if(active)button.setAttribute('aria-current','page')
+    else button.removeAttribute('aria-current')
   }
   $('screen').scrollTop=0
-  showIndicator(name)
 }
-for(const pane of pages)bind('open-'+pane,()=>page(pane))
+for(const pane of pages)bind('open-'+pane,()=>{
+  const target=$(pane).hidden?pane:'launch'
+  page(target)
+  if(target==='history'&&state.shared?.mode!=='external'&&!$('history-list').disabled)$('history-list').click()
+})
+for(const button of document.querySelectorAll('.wl-back'))button.onclick=()=>page('launch')
 bind('theme',()=>post('theme'))
-bind('direct',()=>post('mode','direct'));bind('relay',()=>post('mode','relay'))
+bind('settings',()=>showSheet('settings'))
+bind('preferences',()=>showSheet('settings'))
+bind('pref-dark',()=>post('theme'))
+bind('pref-motion',()=>post('motion',state.reduceMotion?'on':'off'))
+bind('pref-updates',()=>post('updates',state.manualUpdates?'on':'off'))
+bind('version-link',()=>showSheet('version','settings'))
+bind('version-action',()=>{
+  if(state.latest){endSheet();startUpdate()}
+  else post('check')
+})
+bind('install-link',()=>{endSheet();$('install').click()})
+bind('login',()=>{endSheet();post(needsLogin(state)?'login':'refresh')})
+bind('direct',()=>{if(state.mode!=='direct')post('mode','direct')})
+bind('relay',()=>{if(state.mode!=='relay')post('mode','relay')})
+const relayAccount=s=>s.mode==='relay'&&!needsLogin(s)?s.account:null
+const accountPane=s=>s.mode==='direct'?'official':relayAccount(s)?'wallet':'login'
+bind('account',()=>showSheet(accountPane(state)))
+bind('details',()=>showSheet(relayAccount(state)?'groups':accountPane(state)))
+bind('quick-add',()=>$('add').click())
+bind('quick-image',()=>showSheet('image'))
+bind('quick-toggle',()=>$('image-toggle').click())
+bind('wallet-group',()=>showSheet('groups','wallet'))
+bind('wallet-image',()=>showSheet('image','wallet'))
+bind('groups-refresh',()=>$('refresh').click())
+systemMotion.addEventListener('change',()=>{
+  if(!state)return
+  whaleLogo.sync(state,systemMotion.matches)
+  drawPreferences(state)
+})
+function drawPreferences(s){
+  const quiet=!!s.reduceMotion||systemMotion.matches
+  document.documentElement.classList.toggle('wl-still',quiet)
+  $('pref-motion').disabled=systemMotion.matches
+  $('pref-motion').querySelector('small').textContent=systemMotion.matches?'系统已开启减少动态效果':'打开启动器时播放鲸鱼变身。'
+  for(const [id,on] of [['dark',s.dark],['motion',!quiet],['updates',!s.manualUpdates]])
+    $('pref-'+id).setAttribute('aria-checked',String(!!on))
+  label('version-state',s.latest?$('update-label').textContent:s.updateLabel)
+  label('version-action',s.latest?'更新并重启':s.checking?'正在检查…':'检查更新')
+  $('version-action').disabled=!!s.checking||!!s.busy
+}
 function installer(open=true){
   showInstaller=open
   showDownloads=false
@@ -311,7 +430,7 @@ function drawSwitchResult(s){
   label('installer-result',outcome&&!s.version?outcome+' · '+step.message:'')
   $('installer-result').dataset.alert=String(warning)
 }
-let recent=[],recentPage=0
+let recent=[],recentPage=0,recentProject='',thread=null
 bind('view-home',()=>post('view-home'))
 bind('history-list',()=>{if(canReadHistory(state))post('history-list')})
 // This picker has no history-open, account selection or import actions.
@@ -368,8 +487,10 @@ function diagLoad(){
   $('diag-filter').value=diagFilter=''
   diagSend('source',source.value,'正在查找本机记录…')
 }
-function openDiagnostic(exportFirst){
+let requestedThread=''
+function openDiagnostic(exportFirst,id=''){
   if(diag.open)return
+  requestedThread=id
   exportMode=exportFirst
   const primary=$(exportMode?'diag-export':'diag-run')
   const secondary=$(exportMode?'diag-run':'diag-export')
@@ -426,6 +547,7 @@ $('diag-filter').oninput=()=>{
 bind('diag-close',()=>diag.close())
 diag.onclose=()=>{
   if(diag.open)return
+  requestedThread=''
   ++diagSerial;post('diag-close')
   choice.replaceChildren();diagClear();diagControls()
   $('diag-filter').value=diagFilter=''
@@ -446,6 +568,13 @@ function diagReceive({serial,kind,body}){
   if(kind==='profiles'){legacySources(source,body);return}
   label('diag-status','')
   if(kind==='list'&&['source','page'].includes(diagPending)){
+    if(diagPending==='source'&&requestedThread){
+      $('diag-filter').value=requestedThread
+      requestedThread=''
+      diagControls()
+      diagFind(0)
+      return
+    }
     diagPage=body.page;diagTotal=body.total
     choice.replaceChildren(new Option(diagTotal?'按修改时间选择一条对话…':'没有匹配的对话',''))
     for(const x of body.items){
@@ -465,6 +594,7 @@ function diagReceive({serial,kind,body}){
   }else if(kind==='report'&&diagPending==='report'&&checkedKey===choice.value&&typeof body==='string'&&body){
     diagReport(body)
   }else if(kind==='notice'||kind==='error'){
+    requestedThread=''
     label('diag-status',body)
     if(diagPending==='save-report')label('diag-report-cancel','返回')
   }else return
@@ -632,10 +762,45 @@ function canApply(s){
   return !!group&&(group.subscription===true||group.subscription===false&&s.account.balance>0)
 }
 const canReadHistory=s=>!!s.version&&!s.programChoiceRequired&&canApply(s)&&!s.shared?.pending&&(s.mode==='relay'||s.identity?.canResume!==false)
+function filterProjects(){
+  const box=$('recent-filters')
+  box.replaceChildren()
+  recentProject=''
+  const names=[...new Set(recent.map(t=>t.project).filter(Boolean))]
+  if(!names.length)return
+  for(const name of ['',...names]){
+    const btn=child(box,'button','',name||'全部')
+    btn.type='button';btn.title=btn.textContent
+    pressed(btn,!name)
+    btn.onclick=()=>{
+      recentProject=name
+      for(const b of box.children)pressed(b,b===btn)
+      recentPage=0;drawRecent()
+    }
+  }
+  box.scrollLeft=0
+}
+function clearThread(){
+  thread=null
+  for(const id of ['title','project','notice'])label('thread-'+id,'')
+}
+const threadReady=()=>thread&&!state.busy&&!$('recent-dialog').hidden&&canReadHistory(state)
+bind('thread-open',()=>{
+  if(!threadReady())return
+  post('history-open',thread.id)
+  closeRecent()
+})
+for(const id of ['check','export'])bind('thread-'+id,()=>{
+  if(!threadReady()||!/^([a-f0-9]{8}-)([a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(thread.id))return
+  const selected=thread.id
+  endSheet()
+  openDiagnostic(id==='export',selected)
+})
 function drawRecent(){
-  if(!$('recent-dialog').open)return
+  if($('recent-dialog').hidden)return
   const keyword=$('recent-search').value.toLowerCase().trim()
-  const hits=keyword?recent.filter(t=>t.title.toLowerCase().includes(keyword)):recent
+  const hits=recent.filter(t=>(!recentProject||t.project===recentProject)&&
+    (!keyword||[t.title,t.project].some(v=>v?.toLowerCase().includes(keyword))))
   const count=innerHeight<500?2:innerHeight<580?3:4
   const pages=Math.max(1,Math.ceil(hits.length/count))
   recentPage=Math.min(Math.max(0,recentPage),pages-1)
@@ -651,29 +816,38 @@ function drawRecent(){
     row.title=item.title
     row.disabled=!!state.busy||!canReadHistory(state)
     child(row,'b','',item.title)
-    child(row,'time','',item.date)
-    child(row,'span','','打开 ↗')
+    child(row,'time','',item.project||'本机对话')
+    child(row,'span','',item.date)
+    row.setAttribute('aria-haspopup','dialog')
     row.onclick=()=>{
-      if(state.busy||!$('recent-dialog').open||!row.isConnected||!canReadHistory(state))return
-      post('history-open',item.id)
-      $('recent-dialog').close()
+      if(state.busy||$('recent-dialog').hidden||!row.isConnected||!canReadHistory(state))return
+      thread=item
+      label('thread-title',item.title)
+      label('thread-project',[item.project,item.date].filter(Boolean).join(' · '))
+      label('thread-notice','用「'+historyScope(state)+'」继续。发送消息时，相关上下文会交给该服务商处理。')
+      for(const id of ['check','export','open'])$('thread-'+id).disabled=false
+      showSheet('thread')
     }
   }
 }
-bind('recent-close',()=>$('recent-dialog').close())
+bind('recent-close',closeRecent)
 bind('recent-prev',()=>{recentPage--;drawRecent()})
 bind('recent-next',()=>{recentPage++;drawRecent()})
 $('recent-search').oninput=()=>{recentPage=0;drawRecent()}
-$('recent-dialog').addEventListener('close',()=>{
-  recent=[];recentPage=0
+function closeRecent(){
+  if($('recent-dialog').hidden)return
+  if(sheet.dataset.view==='thread')endSheet()
+  hide('recent-dialog',true);hide('recent-close',true);hide('history-list',false)
+  recent=[];recentPage=0;recentProject=''
+  $('recent-filters').replaceChildren()
   $('recent-search').value=''
   $('recent-list').replaceChildren()
   label('recent-scope','')
   post('history-dismiss')
-})
+}
 bind('scan',()=>{if(markets)drawMarkets(null);else requestMarket('scan')})
 bind('market-rescan',()=>requestMarket('scan'))
-bind('update',()=>post('check'));bind('check',()=>post('check'));bind('releases',()=>post('releases'))
+bind('update',()=>showSheet('version'));bind('check',()=>post('check'));bind('releases',()=>post('releases'))
 const updateDialog=$('launcher-update'),launcherVersion=$('update').textContent
 const separateRelease=s=>s.portable===false&&launcherVersion.includes('-beta.')
 const updatePhases={prepare:'正在核对版本',download:'正在下载更新',verify:'正在验证更新包',restart:'正在准备重启'}
@@ -683,6 +857,7 @@ function drawLauncherUpdate(step){
   const download=phase==='download',meter=$('update-meter')
   const done=Number.isSafeInteger(received)&&received>=0?received:0
   const measured=download&&Number.isSafeInteger(total)&&total>0&&done<=total
+  whaleLogo.meter(measured?done/total:null)
   const mb=n=>(n/1048576).toFixed(1)+' MB'
   const separate=separateRelease(state)
   label('update-target',launcherVersion+' → '+state.latest)
@@ -750,7 +925,7 @@ function drawUpdate(s){
     $(id).disabled=!!s.busy||!!s.checking||!available
   }
   for(const id of ['update','check'])$(id).disabled=!!s.checking||!!s.busy
-  if(s.busy&&s.launcherUpdate)drawLauncherUpdate(s.launcherUpdate)
+  if(s.busy&&s.launcherUpdate){endSheet();drawLauncherUpdate(s.launcherUpdate)}
   if(!s.busy&&updateDialog.open){
     stoppingUpdate=false
     updateDialog.close()
@@ -877,7 +1052,7 @@ function drawProfiles(){
     b.onclick=()=>{
       if(b.getAttribute('aria-disabled')==='true')return
       const chosen=officialAccounts.loginIdentityArgs(identity)
-      if(chosen.kind==='account')post('select',chosen.accountRef)
+      if(chosen.kind==='account'){if(!manage)endSheet();post('select',chosen.accountRef)}
     }
     if(manage && item.id){
       const rename=child(row,'button','wl-text','备注')
@@ -890,14 +1065,6 @@ function drawProfiles(){
   }
 }
 const ns='http://www.w3.org/2000/svg'
-for(let j=0;j<23;j++){
-  const wave=document.createElementNS(ns,'path')
-  wave.setAttribute('d','M0 '+(108+j*1.3)+' C99 '+(96-j*2.2)+' 139 '+(150-j*2.1)+' 215 '+(83-j*2.7)+' S313 '+(18+j*4)+' 345 '+(14+4.2*j))
-  wave.setAttribute('stroke','currentColor')
-  wave.setAttribute('fill','none')
-  wave.setAttribute('stroke-width','.8')
-  $('waves').append(wave)
-}
 function allowed(a){
   if(!Array.isArray(a.groups))return []
   return [3,6,25].flatMap(id=>{
@@ -905,35 +1072,49 @@ function allowed(a){
     return entries.length===1&&typeof entries[0].subscription==='boolean'?entries:[]
   })
 }
+const groupRate=g=>Number.isFinite(g.rate)&&g.rate>=0?g.rate+'×':'—'
+function pickRow(box,id,selected,title,hint,icon='',extra=''){
+  const b=child(box,'button','wl-item wl-choice')
+  b.type='button'
+  b.dataset.value=id
+  pressed(b,selected)
+  if(icon){
+    const badge=child(b,'span','wl-tone')
+    badge.dataset.tier=icon
+    badge.append(glyph(icon))
+  }
+  const copy=child(b,'span','wl-copy')
+  child(copy,'b','',title)
+  if(hint)child(copy,'small','group-name',hint)
+  if(extra)child(b,'strong','',extra)
+  if(selected)b.append(glyph('check'))
+  return b
+}
 function drawGroups(a){
   const box=$('tiers')
+  const restore=box.contains(document.activeElement)?document.activeElement.dataset.value:null
   box.replaceChildren()
-  const groups=allowed(a)
-  if(!groups.length){child(box,'small','','当前没有可用分组');return}
+  const groups=allowed(a),ready=canChooseGroup(state)
+  if(!groups.length)child(box,'small','','当前没有可用分组')
   for(const g of groups){
     const selected=a.group_id===g.id
-    const level=({3:'low',6:'mid',25:'high'})[g.id]
-    const b=child(box,'button','wl-tier wl-'+level)
-    b.disabled=!!state.busy||!canChooseGroup(state)
-    pressed(b,selected)
-    const plate=child(b,'b','wl-plate')
-    const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
-    svg.setAttribute('class','wl-glyph');svg.setAttribute('viewBox','0 0 24 24')
-    path.setAttribute('d',({low:'M6 18C1 11 6 6 12 6q5 0 8-4c2 13-4 20-14 16Zm-3 4 5-6 6-5',mid:'m12 2 9 5v10l-9 5-9-5V7Zm0 20V12L3 7m9 5 9-5',high:'M6 4h12l4 6-10 11L2 10Zm-4 6h20M10 4l-2 6 4 11 4-11-2-6'})[level])
-    svg.append(path);plate.append(svg,({low:'低价',mid:'标准',high:'高阶'})[level])
-    child(b,'i')
-    const info=child(b,'span')
-    const rate=Number.isFinite(g.rate)&&g.rate>=0?g.rate+'×':'—'
-    child(info,'strong','',rate)
-    child(info,'small','',g.subscription?'订阅':'余额')
-    child(b,'div','group-name',g.name)
-    const detail=rate==='—'?'暂时无法读取文本倍率':'当前文本倍率 '+rate
-    b.title=g.name+' · '+(g.subscription?'订阅':'余额')+' · '+detail+'，按实际用量计费'
+    const rate=groupRate(g)
+    const b=pickRow(box,g.id,selected,levelNames[g.id],g.name,levelIcons[g.id],rate)
+    b.classList.add('wl-tier')
+    if(g.subscription)child(b.querySelector('.wl-copy'),'small','wl-subscription','订阅额度')
+    b.disabled=!!state.busy||!ready
+    b.title=g.name+' · '+(g.subscription?'订阅':'余额')+' · 当前文本倍率 '+rate+'，按实际用量计费'
     b.onclick=()=>{
-      if(selected||a!==state.account||!canChooseGroup(state))return
-      confirmAction((a.group_id?'切换到':'选择')+'「'+g.name+'」？','仅这台电脑使用此分组。'+(g.subscription?'使用订阅额度。':'从账号余额扣费。')+detail+'。下一次请求开始生效，已开始的请求不变。',a.group_id?'确认切换':'确认选择',()=>post('group',g.id),true)
+      if(!b.isConnected||!sheet.open||sheet.dataset.view!=='groups'||state.busy||
+         a!==relayAccount(state)||!canChooseGroup(state))return
+      endSheet()
+      // Only the native reply advances the selected tier. No optimistic charge or retry.
+      if(!selected)post('group',g.id)
     }
+    if(restore===String(g.id)&&!b.disabled)b.focus({preventScroll:true})
   }
+  hide('groups-refresh',ready&&groups.length>0)
+  $('groups-refresh').disabled=$('refresh').disabled
 }
 // Show timestamps in local time. Only the site knows its billing day.
 function localTime(value,withYear=false){
@@ -995,8 +1176,8 @@ function confirmLocalImage(model){
 bind('image-choose',()=>{
   const i=state.image
   if(!imageSelectable(state)||!i.enabled)return
-  if(imageConflict(i))confirmImageChannel($('image-model').value)
-  else if(i.needsConsent)confirmLocalImage($('image-model').value)
+  if(imageConflict(i))confirmImageChannel(chosenModel(i))
+  else if(i.needsConsent)confirmLocalImage(chosenModel(i))
 })
 bind('image-toggle',()=>{
   if(!imageReady(state))return
@@ -1007,36 +1188,44 @@ bind('image-toggle',()=>{
     return
   }
   if(!imageSelectable(state))return
-  confirmLocalImage($('image-model').value)
+  confirmLocalImage(chosenModel(i))
 })
-$('image-model').onchange=()=>{
-  const i=state.image,model=$('image-model').value
-  if(!imageSelectable(state)||model&&!imageModels(i).includes(model))return
+const chosenModel=i=>imageDraft?.key===imageDialogKey(state)?imageDraft.model:i.model||''
+bind('image-prepare',()=>{
+  preparingModel=!preparingModel
+  drawImage(state)
+})
+function pickImageModel(model){
+  const i=imageOffer(state)
+  if(!i||!imageSelectable(state)||!sheet.open||sheet.dataset.view!=='image'||
+      (model&&!imageModels(i).includes(model)))return
   if(imageDefault(i)){
-    $('image-model').value=''
     if(model)confirmLocalImage(model)
+    else endSheet()
     return
   }
   if(!i.enabled||imageConflict(i)||i.needsConsent){
     imageDraft={key:imageDialogKey(state),model}
+    preparingModel=false
     drawImage(state)
-    if(i.enabled)$('image-choose').focus()
+    $(i.enabled?'image-choose':'image-toggle').focus()
     return
   }
-  // Keep the confirmed selection visible until the native host accepts the change.
-  $('image-model').value=i.model||''
+  endSheet()
   if(model!==(i.model||''))post('image-model',model)
 }
 function drawImage(s){
-  const i=imageOffer(s),section=$('image'),toggle=$('image-toggle'),select=$('image-model')
+  const i=imageOffer(s),section=$('image'),toggle=$('image-toggle'),box=$('image-model')
+  const restore=box.contains(document.activeElement)?document.activeElement.dataset.value:undefined
   section.hidden=!i
+  box.replaceChildren()
   if(!i){
     imageDraft=null
-    select.replaceChildren()
+    preparingModel=false
     toggle.setAttribute('aria-checked','false')
-    label('image-status','');label('image-detail','')
+    toggle.disabled=true
+    for(const id of ['image-status','image-detail','image-issue','image-draft'])label(id,'')
     section.removeAttribute('title')
-    select.removeAttribute('title')
     toggle.removeAttribute('title')
     return
   }
@@ -1044,25 +1233,25 @@ function drawImage(s){
   const pending=imageDefault(i),on=enabled||pending
   const canChoose=imageSelectable(s)
   if(imageDraft&&imageDraft.key!==imageDialogKey(s))imageDraft=null
-  const selected=imageDraft?.model??i.model??''
-  const options=['',...models]
+  const selected=chosenModel(i)
   const invalid=!!selected&&!models.includes(selected)
+  const listVisible=(on||invalid||preparingModel)&&(!review||invalid)
+  hide('model-options',!listVisible)
+  hide('image-prepare',on||invalid||!canChoose)
+  label('image-draft',imageNames.get(selected)?.replace(/^GPT Image /,'')||'')
+  $('image-prepare').setAttribute('aria-expanded',String(preparingModel))
+  label('model-caption',enabled||pending?'下次启动时使用':'开启生图后使用')
+  const options=['',...models]
   if(invalid)options.push(selected)
-  if(options.length!==select.length||options.some((model,n)=>
-    select.options[n].value!==model||select.options[n].disabled!==(invalid&&model===selected))){
-    select.replaceChildren()
-    for(const model of options){
-      const unavailable=model&&!models.includes(model)
-      const option=child(select,'option','',unavailable?'原模型不可用':imageNames.get(model))
-      option.value=model
-      option.disabled=!!unavailable
-    }
+  for(const model of options){
+    const unavailable=model&&!models.includes(model)
+    const title=unavailable?'原模型不可用':imageNames.get(model)
+    const hint=model||!models.length?'':'优先使用 '+imageNames.get(models[0]).replace(/^GPT Image /,'')
+    const b=pickRow(box,unavailable?'unavailable':model,model===selected,title,hint)
+    b.disabled=!canChoose||!!unavailable
+    b.onclick=()=>{if(b.isConnected&&!b.disabled&&!$('model-options').hidden)pickImageModel(model)}
+    if(restore===model&&!b.disabled)b.focus({preventScroll:true})
   }
-  select.options[0].textContent=autoName(models)
-  select.value=selected
-  select.title=(select.selectedOptions[0]?.textContent||'生图模型')+' · 更换模型后下次启动生效'
-  select.disabled=!canChoose
-  select.hidden=!!review&&!invalid
   label('image-choose',imageConflict(i)?'选择通道':'确认直存')
   hide('image-choose',!review||invalid)
   $('image-choose').disabled=!review||!canChoose||invalid
@@ -1077,12 +1266,16 @@ function drawImage(s){
     else if(invalid)issue='请选择可用的模型'
     else if(review)issue='检测到个人生图 Skill'
     else if(enabled&&!i.canSubmit)issue=i.canReadLocal?'仅可查询本机任务':'暂不能提交图片'
+    else if(!enabled&&imageConflict(i))issue='已保留个人生图 Skill'
   }
   const status=!freshUsage(s)?'待刷新':review?'待确认':issue?'受限':pending?'启动时开启':!enabled?'未开启':i.applied?'已启用':'下次启动生效'
-  const detail=issue||(pending?'原图存本机，生图按量扣费':!enabled&&imageConflict(i)?'已保留个人生图 Skill':'原图存本机，共用余额')
+  const detail='生成和编辑的图片直接保存到本机。'
   section.dataset.issue=String(!!issue)
-  section.title=[status,detail,i.groupName].filter(Boolean).join(' · ')+(i.available?'\n'+localImageNotice:'')
-  label('image-status',status);label('image-detail',detail)
+  section.title=[status,issue||detail,i.groupName].filter(Boolean).join(' · ')+(i.available?'\n'+localImageNotice:'')
+  label('image-status',status)
+  label('image-detail',detail)
+  label('image-issue',!freshUsage(s)?'请刷新账户后再试。':issue||'')
+  hide('image-attention',!review&&!issue&&freshUsage(s))
 }
 function drawWallet(s){
   const a=s.mode==='relay'&&!needsLogin(s)?s.account:null
@@ -1091,6 +1284,7 @@ function drawWallet(s){
   $('copy-device').disabled=!!s.busy||!freshUsage(s)
   // Clear private text and previous buttons even when the launch screen is hidden.
   if(!a){
+    label('wallet-level','');label('wallet-model','')
     for(const id of ['user','email','money','spent','expires','usage-status']){
       label(id,'');$(id).removeAttribute('title')
     }
@@ -1129,6 +1323,7 @@ function drawRelay(s){
   label('guide-title',pair?'核对本机配对码':title||(login?'登录 AI Whale':'正在连接 AI Whale'))
   const info=pair?'请核对同一次登录的配对码并确认。5 分钟内有效。':s.usage?.issue||
     (login?'直接在此窗口输入中转站邮箱和密码，登录后核对配对码。':status==='loading'?'正在核对本机授权、余额和分组。':'暂时无法读取账户数据，请检查连接后刷新。')
+  hide('guide-title',$('guide-title').textContent===titles.login)
   label('guide-info',info);$('guide-info').title=info
   hide('browser',!login);hide('internal',!pair)
   label('browser',pair?'重新打开授权页 ↗':'使用系统浏览器 ↗')
@@ -1271,11 +1466,12 @@ function drawHistory(s,scope){
   label('history-info',lines.join(' · '))
   hide('history-info',!lines.length)
   $('history-info').dataset.alert=String(!!result?.warnings)
-  if($('recent-dialog').open){
+  if(!$('recent-dialog').hidden){
     // A background poll may briefly suspend access. Keep the search and
     // page intact until the host returns the same scope or invalidates it.
     const polling=s.mode==='relay'&&s.usage?.scope&&usageState(s)==='loading'&&s.connected&&!s.shared?.pending
-    if(!polling&&!canReadHistory(s))$('recent-dialog').close()
+    if(thread)for(const id of ['check','export','open'])$('thread-'+id).disabled=!threadReady()
+    if(s.hasRecent===false||!polling&&!canReadHistory(s))closeRecent()
     else for(const btn of $('recent-list').querySelectorAll('button'))btn.disabled=!!s.busy||!!polling
   }
 }
@@ -1297,8 +1493,73 @@ function drawTools(s){
   $('toolbox').setAttribute('aria-busy',String(!!s.toolProgress))
   marketControls()
 }
+// The sheet never changes the selected provider or unmounts the home page.
+// All status, charges and model names come from the native snapshot.
+function drawHome(s){
+  const relay=s.mode==='relay',a=relayAccount(s),image=imageOffer(s)
+  const group=a&&allowed(a).find(g=>g.id===a.group_id)
+  const selected=s.profiles.find(p=>p.id===selectedId(s))
+  const info=selected?.summary||(!selected&&(!s.identity||s.identity.verified)?s.defaultSummary:null)
+  const accountName=missingChoice(s)?'重新选择账号':selected?.title||'本机 Codex'
+  const groupName=group?levelNames[group.id]+' · '+groupRate(group):'选择分组'
+  const summary=!relay?[accountName,info?.plan].filter(Boolean).join(' · '):
+    !a?'登录与授权':!freshUsage(s)?'刷新账户':groupName
+  label('summary',summary)
+  for(const badge of [$('option-icon'),$('wallet-icon')]){
+    const icon=levelIcons[group?.id]
+    if(icon)badge.dataset.tier=icon
+    else delete badge.dataset.tier
+    badge.replaceChildren(glyph(!relay?'user':icon||'cube'))
+  }
+  $('details').title=relay&&a?'本机分组 · '+(group?.name||summary):relay?'登录与授权':'选择与管理账号'
+  hide('quick-add',relay||$('add').hidden)
+  $('quick-add').disabled=$('add').disabled
+  for(const id of ['quick-image','quick-toggle','wallet-image'])hide(id,!image)
+  $('quick-image').title=image?$('image').title:''
+  $('quick-toggle').disabled=$('image-toggle').disabled||!image
+  $('quick-toggle').setAttribute('aria-checked',$('image-toggle').getAttribute('aria-checked'))
+  $('quick-toggle').title=image?$('image-toggle').title:''
+  label('account-name',relay?a?.name||(needsLogin(s)?'未登录':'账户与授权'):info?.email||accountName)
+  label('account-balance',a&&freshUsage(s)?money(a.balance):'')
+  $('account').dataset.mode=s.mode
+  $('account').title=relay?'余额与设备管理':'官方账号管理'
+  $('account').querySelector('.wl-portrait').replaceChildren(...(relay?[]:[glyph('user')]))
+  label('wallet-level',a?groupName:'')
+  label('auth-state',freshUsage(s)?'已授权':'待刷新')
+  const auto=imageDefault(image),on=image&&(image.enabled||auto)
+  label('wallet-model',!image?'':!on?'关闭':image.model?imageNames.get(image.model)?.replace(/^GPT Image /,'')||'暂不可用':'自动')
+  $('install-link').disabled=$('install').disabled
+  $('login').disabled=$('primary').disabled
+  label('login',needsLogin(s)?'在此窗口登录':'刷新账户')
+  hide('login',!!s.code)
+  const waiting=relay?s.code?'login':'':s.authTitle?'official':''
+  if(waiting!==waitingFor){
+    if(waiting)showSheet(waiting)
+    else if(sheet.dataset.view===waitingFor)endSheet()
+    waitingFor=waiting
+  }
+  if(sheet.open){
+    const view=sheet.dataset.view
+    if((view==='image'&&!image)||(view==='groups'||view==='wallet')&&!a||
+      view==='official'&&relay||view==='login'&&(!relay||a))endSheet()
+  }
+  drawPreferences(s)
+}
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||
+     !state||$('main').hidden||document.querySelector('dialog[open],.wl-intro'))return
+  if(e.key==='Escape'&&$('launch').hidden){
+    if(e.target===$('recent-search')&&e.target.value)return
+    page('launch')
+  }
+  else if(e.key==='Enter'&&!$('launch').hidden&&e.target===document.body){
+    e.preventDefault()
+    $('primary').click()
+  }
+})
 function draw(){
   const s=state,relay=s.mode==='relay'
+  whaleLogo.sync(s,systemMotion.matches)
   document.documentElement.className=$('app').dataset.theme=s.dark?'dark':'light'
   document.documentElement.style.colorScheme=s.dark?'dark':'light'
   $('theme').setAttribute('aria-label',s.dark?'切换到浅色模式':'切换到深色模式')
@@ -1323,8 +1584,7 @@ function draw(){
   drawWallet(s)
   drawImage(s)
   if(!relay||!s.code)label('code','')
-  if($('main').hidden)return
-  showIndicator(pages.find(name=>!$(name).hidden))
+  if($('main').hidden){endSheet();closeRecent();return}
   for(const id of ['direct','relay','primary','install','manage','add','official-login','limits','devices'])$(id).disabled=s.busy
   drawTools(s)
   hide('accounts',relay);hide('guide',!relay)
@@ -1345,8 +1605,12 @@ function draw(){
     hint='上次切换中断，请先还原设置'
     $('primary').disabled=!!s.busy
   }
-  label('launch-label',action);label('message',hint)
+  label('launch-label',action)
+  const critical=s.shared?.pending||s.shared?.mode==='external'||missingChoice(s)&&!relay||
+    relay&&s.account&&!needsLogin(s)&&!canApply(s)
+  label('message',critical?hint:'')
   $('message').title=$('primary').title=hint
+  drawHome(s)
 }
 bind('primary',()=>{
   if(state.shared?.pending){page('history');return}
@@ -1366,7 +1630,7 @@ bridge.addEventListener('message',e=>{
       hide('language-guide',true)
       $('language-help').setAttribute('aria-expanded','false')
       dismissConfirmation()
-      if($('recent-dialog').open)$('recent-dialog').close()
+      closeRecent()
     }
     // Failed scans and repairs end without a new markets message.
     if(marketPending&&!data.busy){
@@ -1382,7 +1646,20 @@ bridge.addEventListener('message',e=>{
     }
     if(state?.version&&!data.version){showInstaller=false;showDownloads=false;channel='msix';page('launch')}
     if(data.programChoiceRequired&&!state?.programChoiceRequired)showDownloads=false
+    const action=state?.mode==='relay'&&data.mode==='relay'&&data.account&&freshUsage(data)&&
+      data.choice?.source&&data.choice.source===state.usage?.scope?data.choice.action:''
+    const savedImage=action.startsWith('image-')
+    if(state&&sheet.open&&(state.mode!==data.mode||
+       state.mode==='relay'&&state.usage?.scope!==data.usage?.scope)){
+      // Enabling a model may rotate the device scope. Keep this panel open only
+      // when the host confirmed this device's own change, discarding any draft.
+      if(sheet.dataset.view==='image'&&savedImage){
+        imageDraft=null;preparingModel=false
+      }else if(['image','groups','wallet','official'].includes(sheet.dataset.view))endSheet()
+    }
     state=data;draw()
+    if(action==='group')whaleLogo.respond('success')
+    else if(savedImage)whaleLogo.respond(action==='image-disable'?'thinking':'image')
   }
   if(type==='switch-progress' && state?.busy && switchActive(state)){
     state.switching=data.switching
@@ -1418,10 +1695,14 @@ bridge.addEventListener('message',e=>{
   if(type==='install-error')openRegistration(data)
   if(type==='locate-error')openLocate(data)
   if(type==='history-list' && state?.version && !switchActive(state) && canReadHistory(state)){
+    if($('history').hidden||$('main').hidden){post('history-dismiss');return}
+    if(sheet.dataset.view==='thread')endSheet()
     recent=data;recentPage=0
     if($('history-running').open)$('history-running').close()
     label('recent-scope','选择后用「'+historyScope(state)+'」打开。继续发消息时会使用该服务商。'+(data.length>=2000?'仅列出最近 2,000 条。':''))
-    if(!$('recent-dialog').open)$('recent-dialog').showModal()
+    hide('recent-dialog',false);hide('recent-close',false);hide('history-list',true)
+    $('screen').scrollTop=0
+    filterProjects()
     drawRecent()
     $('recent-search').focus()
   }

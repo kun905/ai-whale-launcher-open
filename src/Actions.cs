@@ -122,7 +122,10 @@ namespace AIWhale {
                     historyLogin=selected;
                     historyDevice=device;
                     historyChoices=list;
-                    Send("history-list",list.Select(x=>new{x.id,x.title,x.date}).ToArray());
+                    // Project names are optional. Keep the bounded list available even
+                    // when escaping many unusual names exceeds the WebView message limit.
+                    try{Send("history-list",list.Select(x=>new{x.id,x.title,x.date,x.project}).ToArray());}
+                    catch(InvalidOperationException){Send("history-list",list.Select(x=>new{x.id,x.title,x.date}).ToArray());}
                 }finally{historyProgress="";historyTask=null;}
             }
         }
@@ -333,6 +336,7 @@ namespace AIWhale {
                 if(r==null)return;
             }catch{return;}
             bool owns=false;
+            Request saved=null;
             try{
                 if(updateTask!=null){
                     if(r.action=="cancel" && launcherUpdate!=null && launcherUpdate.cancellable)updateTask.Cancel();
@@ -381,6 +385,18 @@ namespace AIWhale {
                         await startupCheck;
                         return;
                     case "theme":prefs.dark=!prefs.dark;prefs.Save();Render();return;
+                    case "motion":
+                    case "updates":{
+                        if(r.value!="on" && r.value!="off")return;
+                        bool oldMotion=prefs.reduceMotion,oldUpdates=prefs.manualUpdates;
+                        if(r.action=="motion")prefs.reduceMotion=r.value=="off";
+                        else prefs.manualUpdates=r.value=="off";
+                        try{prefs.Save();}
+                        catch{prefs.reduceMotion=oldMotion;prefs.manualUpdates=oldUpdates;Render();throw;}
+                        Render();
+                        if(oldUpdates && !prefs.manualUpdates)await Check(false);
+                        return;
+                    }
                     case "history-dismiss":historyChoices=null;return;
                     case "view-home":
                         if(initialized && !busy)System.Windows.Forms.MessageBox.Show(this,SharedConfig.Home(false)+
@@ -460,11 +476,11 @@ namespace AIWhale {
                         break;
                     case "logout":await LogoutRelay();break;
                     case "image-enable":case "image-confirm":case "image-model":case "image-disable":
-                        await ChangeImage(r);break;
+                        await ChangeImage(r);saved=r;break;
                     case "group":
                         long gid;
                         if(!long.TryParse(r.value,out gid))throw new Notice("请重新选择可用分组。");
-                        await Fetch(gid);
+                        await Fetch(gid);saved=r;
                         Tip("本机已换组，从下一次请求开始按新分组计费。");break;
                     case "history-list":await ShowConversations();break;
                     case "launch":case "history-import":case "history-now":
@@ -486,7 +502,7 @@ namespace AIWhale {
             catch(OperationCanceledException){Tip("已停止后续操作，请在「对话与项目」核对当前通道。");}
             catch(Notice ex){Tip(ex.Message);}
             catch(Exception){Tip("操作未完成，请检查网络、目录权限和应用状态。");}
-            finally {if(owns){busy=false;Render();}}
+            finally {if(owns){busy=false;RenderState(saved);}}
         }
         async Task UpdateLauncher(string tag){
             bool portable=Updates.IsPortable;

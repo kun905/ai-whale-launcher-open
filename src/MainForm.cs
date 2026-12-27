@@ -134,7 +134,8 @@ namespace AIWhale {
         }
         void Tip(string text){Send("tip",text);}
         object locale,sharedView;
-        void Render(){
+        void Render(){RenderState(null);}
+        void RenderState(Request saved){
             if(IsDisposed || Disposing)return;
             bool showUsage=Ready && prefs.mode=="relay";
             if(showUsage)usage.Observe(SessionStamp(),DateTimeOffset.UtcNow);
@@ -155,7 +156,11 @@ namespace AIWhale {
                 busy,account=showUsage?RelaySelection.View(account,usage.Ready):null,
                 image=showUsage?ImageView():null,
                 usage=showUsage?usage.View():null,
-                code,connected=showUsage && hasSession,provider,mode=prefs.mode,dark=prefs.dark,
+                // A confirmed change may rotate the scope. Attribute only this final
+                // render to the previous selection, never a refresh or a failed write.
+                choice=showUsage && usage.Ready && saved!=null?new {action=saved.action,source=saved.scope}:null,
+                hasRecent=historyChoices!=null,
+                code,connected=showUsage && hasSession,provider,mode=prefs.mode,dark=prefs.dark,reduceMotion=prefs.reduceMotion,manualUpdates=prefs.manualUpdates,
                 identity=LaunchIdentity.View(identities,Ready && prefs.mode=="direct" && signedHome!=null,SelectedId,officialIssue),
                 defaultSummary=Ready && prefs.mode=="direct" && signedHome!=null?identities.current:null,
                 shared=sharedView,historyProgress,switching,history=Ready?historyResult:null,
@@ -166,6 +171,10 @@ namespace AIWhale {
         }
         async Task Check(bool manual) {
             if(checking || updateTask!=null)return;
+            if(!manual && prefs.manualUpdates){
+                if(latest=="")updateLabel="已关闭自动检查更新";
+                return;
+            }
             checking=true;updateLabel="正在检查 GitHub 正式版…";Render();
             try {
                 var r=await Task.Run(()=>Updates.Latest());

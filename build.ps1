@@ -57,9 +57,9 @@ if(!(Test-Path "$bin/licenses")){New-Item -Path "$bin/licenses" -ItemType Direct
 Copy-Item -LiteralPath "$Cache/json-13.0.4/lib/net45/Newtonsoft.Json.dll","$Cache/zstd-1.5.7/zstd-v1.5.7-win64/dll/libzstd.dll" -Destination "$bin/" -Force
 Copy-Item -LiteralPath 'licenses/WebView2.txt','licenses/Tomlyn.txt','licenses/Codex-App-Manager.txt','licenses/NSIS.txt','licenses/Newtonsoft.Json.txt','licenses/Zstandard.txt' -Destination "$bin/licenses/" -Force
 Copy-Item -LiteralPath 'LICENSE','NOTICE.md','packaging/使用说明.txt' -Destination "$bin/" -Force
-$js=(@('codex-plus.js','app.js') | ForEach-Object { [IO.File]::ReadAllText("$PSScriptRoot/ui/$_").Replace([string][char]13,'') }) -join ([string][char]10+";"+[string][char]10)
+$js=(@('codex-plus.js','motion.js','app.js') | ForEach-Object { [IO.File]::ReadAllText("$PSScriptRoot/ui/$_").Replace([string][char]13,'') }) -join ([string][char]10+";"+[string][char]10)
 $hash=[Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($js)))
-$html=[IO.File]::ReadAllText("$PSScriptRoot/ui/index.html").Replace('__CSS__',[IO.File]::ReadAllText("$PSScriptRoot/ui/style.css")).Replace('__LOGO__',[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PSScriptRoot/resources/whale.jpg"))).Replace('__JS__',$js).Replace('__SCRIPT_HASH__',$hash).Replace('__VERSION__',$version)
+$html=[IO.File]::ReadAllText("$PSScriptRoot/ui/index.html").Replace('__CSS__',[IO.File]::ReadAllText("$PSScriptRoot/ui/style.css")).Replace('__JS__',$js).Replace('__SCRIPT_HASH__',$hash).Replace('__VERSION__',$version)
 [IO.File]::WriteAllText("$PSScriptRoot/build/index.html",$html,$utf8)
 $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/r:System.Security.dll','/r:System.Web.Extensions.dll','/win32manifest:resources\app.manifest','src\Build.cs','src\Common.cs')
 & $csc /target:exe /out:build\WhaleAuth.exe @common src\Helper.cs
