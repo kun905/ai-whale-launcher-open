@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Tomlyn.Model;
 
 namespace AIWhale {
@@ -176,11 +177,31 @@ namespace AIWhale {
             return !String.IsNullOrEmpty(expected) && String.Equals(expected,actual,StringComparison.OrdinalIgnoreCase) &&
                 created>=requested;
         }
-        bool ConfirmProcess(Process process,DateTime requested){
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern bool QueryFullProcessImageNameW(SafeProcessHandle process,uint flags,StringBuilder path,ref int size);
+        internal bool ConfirmProcess(Process process,DateTime requested){
+            // A newly created process can precede its first loaded module.
+            // Read the image from the retained process handle without waiting
+            // for the loader or looking up another process by name or PID.
             try{
-                return !process.HasExited &&
-                    MatchesLaunch(PathName,process.MainModule.FileName,requested,process.StartTime.ToUniversalTime()) &&
+                if(process==null || process.HasExited || String.IsNullOrEmpty(PathName))return false;
+                int size=32768;
+                var path=new StringBuilder(size);
+                return QueryFullProcessImageNameW(process.SafeHandle,0,path,ref size) &&
+                    MatchesLaunch(PathName,path.ToString(),requested,process.StartTime.ToUniversalTime()) &&
                     !process.HasExited;
+            }catch{return false;}
+        }
+        internal bool ConfirmLocaleWindow(Process owned,DateTime requested,int waitMs=0){
+            try{
+                if(owned==null || !ConfirmProcess(owned,requested))return false;
+                var clock=Stopwatch.StartNew();
+                do{
+                    owned.Refresh();
+                    if(owned.MainWindowHandle!=IntPtr.Zero)return !owned.HasExited;
+                    int remaining=waitMs-(int)clock.ElapsedMilliseconds;
+                    if(remaining<=0 || owned.WaitForExit(Math.Min(remaining,100)))return false;
+                }while(true);
             }catch{return false;}
         }
         bool ConfirmWindow(DateTime requested){
@@ -195,9 +216,34 @@ namespace AIWhale {
             }finally{foreach(var process in processes)process.Dispose();}
             return false;
         }
-        internal void Start(string home,string threadId=null){
+        internal bool? Start(string home,string threadId=null){
             if(PathName==null || !File.Exists(PathName)) throw new Notice("请先安装 Codex 桌面端。");
             var info=LaunchInfo(home,threadId);
+            bool offline=Language.Status(home).offline;
+            if(offline){
+                Language.SetResult(home,this,false);
+                if(OfflineChinese.Supported(this)){
+                    var requestedOffline=DateTime.UtcNow;
+                    using(var child=LocaleChild.TryStart(info)){
+                        if(child!=null){
+                            bool ready=false;
+                            // Never use a previously open desktop or a forwarded
+                            // window as the language target. Never launch twice.
+                            var owned=child.Process;
+                            if(owned!=null && ConfirmProcess(owned,requestedOffline))
+                                ready=OfflineChinese.TryApply(child);
+                            child.Disconnect();
+                            // A desktop may exit on pipe closure or hand off to a different process.
+                            // Only the original child can confirm the locale result.
+                            if(owned!=null)owned.WaitForExit(750);
+                            if(!Confirmed(owned,requestedOffline))throw Unconfirmed();
+                            ready=ready && ConfirmLocaleWindow(owned,requestedOffline,2500);
+                            Language.SetResult(home,this,ready);
+                            return ready;
+                        }
+                    }
+                }
+            }
             Process started;
             var requested=DateTime.UtcNow;
             try{started=Process.Start(info);}
@@ -209,16 +255,20 @@ namespace AIWhale {
                 started=Process.Start(info);
             }
             using(var process=started) {
-                if(process!=null && !process.WaitForExit(1600) && ConfirmProcess(process,requested))return;
-                // An MSIX alias or Electron launcher can pass control to a
-                // second process. A window already present before launch is
-                // never evidence that the requested executable opened.
-                for(int i=0;i<12;i++){
-                    if(ConfirmWindow(requested))return;
-                    System.Threading.Thread.Sleep(250);
-                }
-                throw new Notice("无法确认所选版本的 Codex 已启动，请核对窗口与安装位置。");
+                if(!Confirmed(process,requested))throw Unconfirmed();
+                return offline?(bool?)false:null;
             }
+        }
+        static Notice Unconfirmed(){return new Notice("无法确认所选版本的 Codex 已启动，请核对窗口与安装位置。");}
+        bool Confirmed(Process process,DateTime requested){
+            int wait=(int)Math.Max(0,Math.Min(1600,1600-(DateTime.UtcNow-requested).TotalMilliseconds));
+            if(process!=null && !process.WaitForExit(wait) && ConfirmProcess(process,requested))return true;
+            // An MSIX alias can pass control to a second process.
+            for(int i=0;i<12;i++){
+                if(ConfirmWindow(requested))return true;
+                System.Threading.Thread.Sleep(250);
+            }
+            return false;
         }
     }
 

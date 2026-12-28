@@ -51,7 +51,8 @@ function dismissConfirmation(accepted=false){
   if($('dialog').open)$('dialog').close()
   delete $('dialog').dataset.market
   delete $('dialog').dataset.image
-  imageConsent=null
+  delete $('dialog').dataset.offline
+  imageConsent=null;languageConsent=null
   bind('accept',null)
   label('question','');label('detail','')
 }
@@ -373,7 +374,25 @@ bind('language-help',()=>{
   hide('language-guide',!$('language-guide').hidden)
   $('language-help').setAttribute('aria-expanded',String(!$('language-guide').hidden))
 })
-bind('language-apply',()=>post('language',state.language?.pending?'cancel':state.language?.managed?'restore':'chinese'))
+let languageConsent=null
+const languageDialogKey=s=>JSON.stringify([s.language,activeProgram(s)?.key,s.programChoiceRequired,s.shared?.mode,s.shared?.pending,!!s.busy,s.toolProgress])
+bind('language-apply',()=>{
+  const apply=$('language-apply')
+  if(apply.disabled)return
+  if(apply.value!=='offline'){post('language',apply.value);return}
+  const key=languageDialogKey(state)
+  $('dialog').dataset.offline='true'
+  confirmAction('启用简体中文？',
+    (state.language.chinese?'已选简体中文。':'将 Codex 的界面语言设为简体中文。')+
+    '下次从 AI Whale 启动器打开 Codex 时，会尝试离线加载内置中文。已打开的 Codex 需要重启，直接打开原版时只使用语言偏好。\n\n'+
+    '离线加载为实验功能。启动时通过私有管道加载，不复制程序或对话，也不开放网络调试端口。部分版本可能仍显示英文。',
+    '启用简体中文',()=>{if(!apply.disabled&&key===languageDialogKey(state))post('language','offline')})
+  languageConsent=key
+})
+bind('language-option',()=>{
+  const option=$('language-option')
+  if(!option.disabled&&!$('language-guide').hidden)post('language',option.value)
+})
 bind('source-code',()=>post('source'))
 bind('history-quick',()=>page('history'))
 function applyChosenChannel(run){
@@ -1567,18 +1586,65 @@ function drawHistory(s,scope){
     else for(const btn of $('recent-list').querySelectorAll('button'))btn.disabled=!!s.busy||!!polling
   }
 }
+function drawLanguage(s,applying){
+  const lang=s.language||{unavailable:true}
+  const apply=$('language-apply'),option=$('language-option')
+  const restore=lang.changed?'保留更改':lang.originalChinese?'关闭离线加载':'恢复原语言'
+  const blocked=lang.unavailable?'无法读取语言设置':s.shared?.pending?'请先还原通道设置':
+    !s.version||s.programChoiceRequired?'请先选择 Codex 程序':''
+  let summary,action='offline',caption='启用简体中文',alternative='',extra=''
+  let hint='也可以在 Codex 设置中选择 General → Language → 简体中文。'
+  if(lang.pending){
+    const queued=lang.pending==='restore'?restore:lang.pending==='offline'?'启用简体中文':'仅保存中文偏好'
+    summary=lang.unsupported&&lang.pending==='offline'?'简体中文设置待处理':queued+' · 下次从启动器打开时应用'
+    action='cancel';caption='取消更改'
+  }else if(lang.changed){
+    summary='已手动更改语言，保留后可重新选择'
+    action='restore';caption=restore
+  }else if(lang.unsupported){
+    summary=lang.offline?'已保留离线设置':lang.chinese?'已选中文偏好':''
+    if(lang.managed){action='restore';caption=restore}
+    else{action='chinese';caption=lang.chinese?'已选简体中文':'仅保存中文偏好'}
+  }else if(lang.offline){
+    summary=lang.result==='unconfirmed'?'上次启动未能确认中文显示，请检查 Codex 界面':
+      lang.result==='ready'?'简体中文 · 上次启动已应用离线设置':'已启用 · 下次从启动器打开时尝试加载中文'
+    action='restore';caption=restore
+  }else if(lang.chinese){
+    summary='已选中文偏好 · 尚未启用离线加载'
+    if(lang.managed){alternative='restore';extra='恢复原语言'}
+  }else{
+    summary='启用后，从 AI Whale 重启 Codex 时尝试离线加载中文'
+    alternative='chinese';extra='仅保存中文偏好'
+  }
+  if(lang.unsupported){
+    summary='当前版本不支持离线加载'+(summary?' · '+summary:'')
+    hint='当前版本只能使用 Codex 自身的语言偏好，部分界面可能仍显示英文。'
+  }
+  if(lang.offline&&!lang.changed&&!lang.pending){
+    hint=lang.originalChinese?'你原先已选简体中文，关闭离线加载后仍保留中文偏好。':
+      '恢复原语言会同时关闭离线加载。也可以只关闭离线加载，保留中文偏好。'
+    if(!lang.originalChinese){alternative='standard';extra='仅关闭离线加载，保留中文'}
+  }
+  $('language-guide').querySelector('p').hidden=!!lang.unsupported
+  const detail=applying?s.toolProgress:blocked||summary
+  label('language-summary',detail)
+  $('language-summary').title=detail
+  label('language-apply',caption)
+  apply.value=action
+  apply.disabled=!!(s.busy||blocked||applying||action==='chinese'&&lang.chinese)
+  if(action==='offline')apply.setAttribute('aria-haspopup','dialog')
+  else apply.removeAttribute('aria-haspopup')
+  label('language-hint',hint)
+  label('language-option',extra)
+  option.value=alternative
+  option.hidden=!alternative||!!blocked
+  option.disabled=option.hidden||apply.disabled
+}
 function drawTools(s){
   const scope=historyScope(s)
   drawHistory(s,scope)
-  const lang=s.language||{unavailable:true}
-  const status=lang.unavailable?'无法读取设置':lang.changed?'已手动更改':lang.chinese?'简体中文':'使用原语言'
-  const summary=lang.pending?(lang.pending==='chinese'?'简体中文':'恢复原语言')+' · 下次从启动器打开时生效':status+' · 重启 Codex 后生效'
   const applying=s.toolProgress?.includes('语言')
-  label('language-summary',applying?s.toolProgress:summary)
-  $('language-summary').title=summary
-  const action=lang.changed?'保留更改':lang.managed?'恢复原语言':lang.chinese?'已是中文':'设为中文'
-  label('language-apply',lang.pending?'取消更改':action)
-  $('language-apply').disabled=s.busy || lang.unavailable || (!lang.pending&&lang.chinese&&!lang.managed)
+  drawLanguage(s,applying)
   const detail=(!applying&&s.toolProgress)||'检查官方目录与 Git 来源'
   label('market-summary',detail)
   $('market-summary').title=detail
@@ -1766,6 +1832,7 @@ bridge.addEventListener('message',e=>{
     if(markets&&activeProgram(state)?.key!==activeProgram(data)?.key)drawMarkets(null)
     if($('dialog').open&&$('dialog').dataset.requiresUsage==='true'&&!freshUsage(data))dismissConfirmation()
     if($('dialog').open&&imageConsent&&imageConsent!==imageDialogKey(data))dismissConfirmation()
+    if(languageConsent&&languageConsent!==languageDialogKey(data))dismissConfirmation()
     if(state && ((!state.version&&data.version) || (state.channel!==data.channel&&data.version))){
       showInstaller=false;page('launch')
     }

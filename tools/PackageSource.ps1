@@ -35,7 +35,7 @@ function Get-WhaleSourceNames([string]$Folder) {
         if($relative -cmatch '^(src/.+\.cs|tests/.+\.(cs|ps1|go|py|js|cjs|md)|tools/.+\.ps1|ui/.+\.(html|css|js))$' -or
            $relative -cmatch '^native/(\.gitignore|Cargo\.toml|Cargo\.lock|README\.md|THIRD_PARTY_NOTICES\.txt|(src|tests)/.+\.rs)$' -or
            $relative -cmatch '^(docs/(.+\.(png|md)|M7\.0/tools\.json)|licenses/[^/]+\.txt|packaging/([^/]+\.(nsi|cmd)|使用说明\.txt|download\.html))$' -or
-           $relative -cmatch '^resources/(app\.manifest|image-tools\.json|update-public\.xml|whale\.(ico|jpg))$'){
+           $relative -cmatch '^resources/(app\.manifest|offline-zh\.js|image-tools\.json|update-public\.xml|whale\.(ico|jpg))$'){
             $relative
         }
     }
@@ -64,6 +64,8 @@ foreach($dir in 'docs','licenses','native','packaging','resources','src','tests'
     $sources+=@(Get-WhaleSourceNames $dir)
 }
 foreach($required in 'src/Build.cs','native/Cargo.lock','native/Cargo.toml','native/src/main.rs','native/src/image_mcp/main.rs',
+                     'src/LocaleChild.cs','src/OfflineChinese.cs','resources/offline-zh.js','tests/OfflineChinese.cjs',
+                     'tests/OfflineChineseTests.cs','tests/OfflinePreferenceTests.cs',
                      'native/src/backup.rs','native/src/image_mcp/local_host.rs',
                      'tests/Suite.cs','resources/update-public.xml','tools/Sign.ps1','tools/PackageSource.ps1','packaging/installer.nsi'){
     if($sources -cnotcontains $required){throw "Missing required source: $required"}

@@ -32,6 +32,15 @@ namespace AIWhale {
             test(CheckPackageDirectory(checkDir,testBeta,null,null,false)==checkDir && !Directory.Exists(checkDir),
                 "setup validates an empty location without creating it");
             SampleFiles(checkDir,PackageVersion(Build.Version,testBeta).ToString(3),1);
+            if(testBeta){
+                var currentBeta=PackageVersion(Build.Version,true);
+                var series=currentBeta.ToString(3)+"-beta.";
+                if(currentBeta.Revision>1)test(CheckPackageDirectory(checkDir,true,
+                    Sample(checkDir,series+(currentBeta.Revision-1),true),null,false)==checkDir,
+                    "previous beta in the same series accepts the next installer");
+                test(denied(()=>CheckPackageDirectory(checkDir,true,Sample(checkDir,series+(currentBeta.Revision+1),true),null,false)),
+                    "same-series beta downgrade rejected");
+            }
             test(CheckPackageDirectory(checkDir,testBeta,checkInfo,null,false)==checkDir &&
                 CheckPackageDirectory(checkDir,testBeta,checkInfo,null,true)==checkDir,
                 "same-channel in-place setup and matching uninstall");

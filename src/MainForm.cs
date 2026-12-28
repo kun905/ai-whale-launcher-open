@@ -156,7 +156,7 @@ namespace AIWhale {
             // being checked for exclusive access or expose a half-written route.
             if(activeSwitch==null || sharedView==null){
                 locale=null;
-                if(Ready)try{locale=Language.Status(SharedConfig.Home(false),prefs);}catch{}
+                if(Ready)try{locale=Language.Status(SharedConfig.Home(false),prefs,desktop);}catch{}
                 sharedView=SharedConfig.View(nativeReport);
             }
             Send("state",new {

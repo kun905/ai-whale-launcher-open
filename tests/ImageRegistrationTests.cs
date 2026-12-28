@@ -45,7 +45,9 @@ namespace AIWhale {
                 }
                 var initialRoot=IO.Root;
                 try{
-                    IO.Root=FolderIn(scratch,"lost receipt");
+                    // Keep the fixture no deeper than the launcher directory.
+                    // Helper installation also needs room for a temporary file.
+                    IO.Root=FolderIn(scratch,"lost");
                     IO.SaveSession(session);
                     using(var uncertain=new ImageLaunch()){
                         var lost=new ImageFixtureApi{missingReceipt=true};

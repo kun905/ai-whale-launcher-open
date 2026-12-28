@@ -503,6 +503,7 @@ namespace AIWhale {
         [STAThread]
         static int Main(string[] args) {
             try {
+                if(args.Length==4 && args[3]=="whale-language-test")return SimulatedLocaleChild(args);
                 if(args.Length>0 && args[0]=="login")return SimulatedLogin(args);
                 if(args.Length>0 && args[0]=="app-server")return SimulatedAccount();
                 if(args.Length>0 && args[0]=="mirror-live"){
@@ -516,6 +517,22 @@ namespace AIWhale {
                 HistorySources.DefaultRoots=()=>new string[0];
                 Directory.CreateDirectory(IO.Root);
                 Environment.SetEnvironmentVariable("CODEX_HOME",IO.Data("fake-home"));
+                if(args.Length==1 && args[0]=="offline-slow"){
+                    LocaleProtocol("late");
+                    Console.WriteLine(total+" delayed translation checks passed.");
+                    return 0;
+                }
+                if(args.Length>0 && args[0]=="offline-tray-host"){IsolatedLocaleWindow(args,false,null,true);return 0;}
+                if(args.Length>0 && args[0]=="offline-lifecycle"){
+                    LocaleLifecycle(args);
+                    Console.WriteLine(total+" lifecycle checks passed.");
+                    return 0;
+                }
+                if(args.Length>0 && (args[0]=="offline-window" || args[0]=="locale-control")){
+                    IsolatedLocaleWindow(args,args[0]=="locale-control");
+                    Console.WriteLine(total+" isolated window checks passed.");
+                    return 0;
+                }
                 var initial=Preferences.Load();
                 Test(initial.dark,"first launch without settings defaults to dark");
                 Test(initial.mode=="relay","first launch opens AI Whale sign-in");
@@ -532,6 +549,7 @@ namespace AIWhale {
                 if(args.Length>0 && args[0]=="switch"){PreflightTests();SwitchTests();}
                 if(args.Length>0 && args[0]=="launch"){InstallationTests();LaunchTests();}
                 RestartProcessChecks();
+                OfflineChineseTests();
                 if(args.Length>0 && args[0]=="tray")TrayChecks();
                 if(args.Length>0 && args[0]=="usage")UsageTests();
                 if(args.Length>0 && args[0]=="market-safety"){MarketPageTests();MarketSafetyTests();}
@@ -585,7 +603,7 @@ namespace AIWhale {
                     System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
                     MarketTest(desktop,CuratedMarket.Download());
                 }
-                if(args.Length>0 && args[0]=="language")LanguageTest(desktop);
+                if(args.Length>0 && args[0]=="language"){LanguageTest(desktop);OfflinePreferenceTests(desktop);}
                 Console.WriteLine("Store package: "+(desktop.Version??"not installed")+" Running: "+StoreApp.Running());
                 if(File.Exists(desktop.CLI)){
                     Directory.CreateDirectory(IO.Data("empty-markets"));

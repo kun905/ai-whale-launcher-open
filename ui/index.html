@@ -209,13 +209,17 @@
                   <div class="cx-row-main">
                     <span class="cx-row-icon"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m4 0c-1 6-4 9-9 12m2-9c1.5 3.5 3.8 6 6.5 7.5M12 21l5-12 5 12m-8-4h6"/></svg></span>
                     <span class="cx-row-copy">
-                      <span class="cx-row-title"><strong>Codex 界面汉化</strong><button type="button" id="wl-language-help" aria-controls="wl-language-guide" aria-expanded="false" aria-label="语言设置说明" title="语言设置说明">?</button></span>
-                      <span class="cx-row-detail" id="wl-language-summary">读取语言设置</span>
+                      <span class="cx-row-title"><strong>Codex 界面语言</strong><button type="button" id="wl-language-help" aria-controls="wl-language-guide" aria-expanded="false" aria-label="语言设置说明与更多选项" title="语言设置说明与更多选项">?</button></span>
+                      <span class="cx-row-detail" id="wl-language-summary" role="status">读取语言设置</span>
                     </span>
                   </div>
-                  <div class="cx-row-controls"><button type="button" class="cx-secondary" id="wl-language-apply">设为中文</button></div>
+                  <div class="cx-row-controls"><button type="button" class="cx-secondary" id="wl-language-apply" aria-describedby="wl-language-summary" disabled>启用简体中文</button></div>
                 </div>
-                <div class="wl-guide-steps" id="wl-language-guide" hidden>更改本机的 Codex 界面语言，重启 Codex 后生效。翻译范围由桌面端版本决定。也可以在 Codex 按 Ctrl + , 打开设置，选择 General → Language → 简体中文。</div>
+                <div class="wl-guide-steps" id="wl-language-guide" hidden>
+                  <p>启用后，从 AI Whale 启动 Codex 时会尝试离线加载内置中文。直接打开原版时只使用语言偏好，部分界面可能仍显示英文。</p>
+                  <p id="wl-language-hint"></p>
+                  <button type="button" class="wl-text" id="wl-language-option" hidden disabled></button>
+                </div>
                 <div class="cx-row" id="wl-scan-row">
                   <div class="cx-row-main">
                     <span class="cx-row-icon"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h4V4a2.4 2.4 0 0 1 4.8 0v2H18v5h1.6a2.4 2.4 0 0 1 0 4.8H18V21h-5.5v-1.4a2.4 2.4 0 0 0-4.8 0V21H4a1 1 0 0 1-1-1v-4.5h1.6a2.4 2.4 0 0 0 0-4.8H3V7a1 1 0 0 1 1-1Z"/></svg></span>

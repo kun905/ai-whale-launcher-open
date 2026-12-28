@@ -82,6 +82,7 @@ $main+=@('src\Installations.cs','src\ProgramChoices.cs','src\LaunchIdentity.cs',
 $main+=@('src\NativeHistory.cs','src\SharedAuth.cs','src\SharedConfig.cs')
 $main+=@('src\SwitchOperation.cs','src\SwitchProcesses.cs','src\SwitchPreflight.cs')
 $main+=@('src\Tray.cs','src\Restart.cs')
+$main+=@('src\LocaleChild.cs','src\OfflineChinese.cs','/resource:resources\offline-zh.js,offlineChinese')
 $nativeRoot=Join-Path $PSScriptRoot 'native'
 $nativeExe=Join-Path $nativeRoot 'target/release/WhaleHistory.exe'
 $imageExe=Join-Path $nativeRoot 'target/release/WhaleImageMcp.exe'
@@ -104,6 +105,8 @@ if($LASTEXITCODE){throw 'Launcher build failed'}
 if(Test-Path tests\Suite.cs){
     $main+=@('tests\ImageAccountTests.cs','tests\ImageRegistrationTests.cs')
     $main+=@('tests\TrayTests.cs','tests\RestartProcessTests.cs')
+    $main+=@('tests\OfflinePreferenceTests.cs','tests\OfflineChineseTests.cs')
+    $main+=@("/r:$fw/WPF/UIAutomationClient.dll","/r:$fw/WPF/UIAutomationTypes.dll","/r:$fw/WPF/WindowsBase.dll")
     & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main src\PortableUpdate.cs tests\PortableUpdateTests.cs tests\InstalledUpdateTests.cs tests\UpdateTests.cs tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs tests\TimelineTests.cs tests\LegacyImportTests.cs tests\SharedHistoryTests.cs tests\SharedAuthTests.cs tests\DiagnosticTests.cs tests\PreflightTests.cs tests\SwitchTests.cs tests\InstallationTests.cs tests\LaunchTests.cs tests\UsageTests.cs tests\PreviewTests.cs tests\ExportTests.cs tests\ReportTests.cs tests\MarketPageTests.cs tests\MarketSafetyTests.cs tests\ImageMcpTests.cs tests\ImageMcpConfigTests.cs
     if($LASTEXITCODE){throw 'Test build failed'}
     & "$bin/Suite.exe"

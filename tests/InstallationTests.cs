@@ -37,6 +37,13 @@ namespace AIWhale {
             var broken=FixtureInstallation(root,"26.12.03","26.12.3");
             var first=FixtureInstallation(root,"26.12.02","26.12.71434");
             var second=FixtureInstallation(root,"26.12.01","26.12.1");
+            var webview=Path.Combine(Path.GetDirectoryName(first.CLI),"webview.asar");
+            Test(first.Portable && !OfflineChinese.Supported(first),"legacy portable layout defaults to ordinary launch");
+            FixtureArchive(webview,"webview","26.12.71434");
+            Test(OfflineChinese.Supported(first) && !OfflineChinese.Supported(second),
+                "offline language capability is checked for each installation separately");
+            File.WriteAllBytes(webview,new byte[0]);
+            Test(!OfflineChinese.Supported(first),"missing resources after upgrade cannot reuse a past capability check");
             Test(first.Version=="26.12.71434.0" && first.PathName.Contains("程序 安装") &&
                 Packages.SameDesktop(first,Packages.ResolveSelected(first.CLI)),
                 "loose desktop uses embedded version even above MSIX range in Unicode paths");

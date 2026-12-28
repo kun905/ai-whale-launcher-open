@@ -529,7 +529,7 @@ button:enabled{transition:box-shadow .14s}
 #wl-upgrade{display:grid;gap:2px;color:var(--brand);font-weight:600}
 #wl-upgrade small{font-size:11px;font-weight:400;color:var(--dim)}
 #wl-upgrade:enabled:hover span{text-decoration:underline;text-underline-offset:3px}
-#wl-check-row .cx-row-detail{white-space:normal;overflow-wrap:anywhere}
+#wl-check-row .cx-row-detail,#wl-language-summary{white-space:normal;overflow-wrap:anywhere}
 #wl-check-row #wl-apply-update{font-size:12.5px;white-space:nowrap}
 #wl-install{padding-inline:10px;gap:5px}
 #wl-version{padding-left:0;overflow-wrap:anywhere;font-size:11.5px;line-height:1.5;color:var(--dim)}
@@ -606,6 +606,8 @@ progress:indeterminate::-webkit-progress-bar{background:linear-gradient(90deg,va
 .wl-status[data-tone=ok]{color:var(--brand);font-weight:600}
 #wl-language-help{flex:none;text-align:center;font-weight:600;font-size:11px;line-height:1;color:var(--dim);border:1px solid var(--edge);border-radius:50%;width:17px;height:17px}
 #wl-language-help:hover,#wl-language-help[aria-expanded=true]{color:var(--brand);background:var(--tint);border-color:var(--brand)}
+#wl-tools #wl-language-guide{display:grid;gap:5px;margin-top:0;background:var(--soft)}
+#wl-language-option{justify-self:start;color:var(--brand);font-weight:500}
 .wl-check b[data-ok=true]{color:var(--brand)}
 .wl-check .wl-small{min-width:62px}
 #wl-official-wait{background:var(--tint);border:0}
@@ -637,12 +639,12 @@ dialog{padding:22px;border:1px solid var(--line);border-radius:18px;background:v
 dialog::backdrop{background:#1616155c}
 dialog h2{font-size:17px;margin:0}
 dialog p{font-size:14px;color:var(--dim);line-height:1.7;margin-block:13px 18px}
-#wl-dialog:is([data-image],[data-restart]){width:min(476px,94%)}
-#wl-dialog:is([data-image],[data-restart]) #wl-detail{white-space:pre-line}
+#wl-dialog:is([data-image],[data-restart],[data-offline]){width:min(476px,94%)}
+#wl-dialog:is([data-image],[data-restart],[data-offline]) #wl-detail{white-space:pre-line}
 #wl-dialog[data-restart] #wl-stay{padding:9px 14px;font-size:14px}
 @media(max-height:500px){
- #wl-dialog[data-image]{padding:16px}
- #wl-dialog[data-image] #wl-detail{font-size:13px;line-height:1.5;margin-block:10px 14px}
+ #wl-dialog:is([data-image],[data-offline]){padding:16px}
+ #wl-dialog:is([data-image],[data-offline]) #wl-detail{font-size:13px;line-height:1.5;margin-block:10px 14px}
 }
 dialog:where(:not(#wl-sheet)) div{display:flex;justify-content:flex-end;gap:12px;align-items:center}
 dialog .wl-primary{width:auto;padding:9px 17px;min-height:0;font-size:14px}

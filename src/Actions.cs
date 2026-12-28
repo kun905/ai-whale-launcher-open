@@ -313,8 +313,14 @@ namespace AIWhale {
                                 device.CheckSession(SessionStamp());
                                 checkApplied();
                             }
-                            await Task.Run(()=>target.Start(home,choice==null?null:choice.id));
+                            if(Language.Status(home).offline && OfflineChinese.Supported(target))op.Report("launch","正在尝试加载 Codex 内置中文");
+                            var localized=await Task.Run(()=>target.Start(home,choice==null?null:choice.id));
                             message="已通过"+route+"通道启动 Codex。";
+                            if(localized==false){
+                                partial=true;
+                                message+=OfflineChinese.Supported(target)?"未能确认简体中文是否加载，部分界面可能仍显示英文。":
+                                    "当前版本不支持离线加载，已保留语言设置。";
+                            }
                         }else message="已应用"+route+"通道，直接打开 Codex 也会使用它。";
                         if(relay && action!="launch" && images.Executable!=null){
                             var current=account;
@@ -599,12 +605,20 @@ namespace AIWhale {
                 Tip("已取消待应用的语言设置。");
                 return;
             }
-            if(isLanguage && r.value!="chinese" && r.value!="restore")return;
+            if(isLanguage && r.value=="standard"){
+                if(Language.Queued(prefs,home)!=null)Language.Queue(prefs,home,null);
+                Tip(Language.DisableOffline(home));
+                if(StoreApp.Running())await LaunchOrOffer("离线加载已关闭。重新启动后将使用 Codex 自身的语言设置。");
+                return;
+            }
+            bool offline=isLanguage && r.value=="offline";
+            if(offline && !OfflineChinese.Supported(target))throw new Notice("当前版本不支持离线加载，可仅保存中文偏好。");
+            if(isLanguage && !offline && r.value!="chinese" && r.value!="restore")return;
             if(isLanguage && StoreApp.Running()){
                 if(new Provider(home).State()=="external")throw new Notice("配置由其他程序管理，请先确认启动通道。");
-                Language.Queue(prefs,home,r.value=="chinese");
-                Tip("已保存语言选择，下次从启动器打开 Codex 时生效。");
-                await LaunchOrOffer("已保存语言选择。重启后会使用新的语言设置。");
+                Language.Queue(prefs,home,offline || r.value=="chinese",offline);
+                Tip("已保存语言选择，下次从启动器打开 Codex 时应用。");
+                await LaunchOrOffer(offline?"已选择简体中文。重启后将尝试离线加载内置中文。":"已保存语言选择。重启后会使用新的语言设置。");
                 return;
             }
             if(r.action!="scan")StoreApp.RequireClosed();
@@ -622,7 +636,7 @@ namespace AIWhale {
                     Packages.RequireTrusted(target);
                     Provider.PrepareTools(home,relay);
                     if(isLanguage){
-                        message=Language.Sync(target.CLI,home,relay,r.value=="chinese");
+                        message=Language.Sync(target.CLI,home,relay,offline || r.value=="chinese",offline);
                         return null;
                     }
                     Action recheck=()=>{

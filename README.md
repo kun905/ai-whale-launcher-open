@@ -1,10 +1,30 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.4.6**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.5.0 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+
+### 离线中文（实验）
+
+新增「启用简体中文」。无法获取远程语言设置时，启动器会尝试加载 Codex 自带的中文翻译。已修复窗口刷新后回到英文、启动较慢时偶尔跳过中文加载的问题。详见 [M8.3 验收记录](docs/M8.3-离线中文稳定性.md)。
+
+**离线加载默认关闭。** 在「本机工具 → Codex 界面语言」点「启用简体中文」并确认。启动器会保存简体中文偏好，下次从 AI Whale 启动 Codex 时尝试加载内置中文。只想保存语言偏好时，点语言旁的「?」并选择「仅保存中文偏好」。
+
+1. 如果 Codex 已打开，先保存工作，选择「立即重启」。也可选「稍后手动重启」，等方便时完全退出 Codex，再从 AI Whale 点「启动 Codex」。待处理的语言选择可以点「取消更改」撤销。
+2. 回到「本机工具」核对状态。「上次启动已应用离线设置」表示新窗口已出现，启动器收到了中文设置和翻译开关信号。若显示「上次启动未能确认中文显示」，请查看 Codex 的实际界面。启动器不会为此重复打开程序。
+3. 加载成功后，即使从托盘退出启动器，同一个 Codex 窗口重载页面时仍可尝试加载中文。窗口销毁后，这次加载就结束了。保存的选择仍然有效，下次从启动器打开 Codex 时会重新尝试。直接打开原版时只使用 Codex 自身的语言设置。
+
+**如何关闭或恢复**
+
+- 点「恢复原语言」可恢复启用前的语言并关闭离线加载。若之前只通过启动器保存了中文偏好，找不到恢复按钮时可点「?」查看。
+- 要继续使用中文，点「? → 仅关闭离线加载，保留中文」。如果启用前已在 Codex 中选好简体中文，直接点「关闭离线加载」即可。
+- 在 Codex 中手动改过语言后，点「保留更改」即可保留自己的选择。要让新设置生效，请完全退出 Codex 后再启动。仅隐藏窗口或退出启动器不会移除当前窗口的加载逻辑。
+
+**兼容范围**　离线加载适用于带 `ChatGPT.exe` 和 `resources/webview.asar` 的 Windows 桌面端。若看到「当前版本不支持离线加载」，可以点「仅保存中文偏好」。已自行选择中文时会显示「已选简体中文」。更换版本不会清除已保存的离线设置，仍可关闭或恢复。部分界面可能仍显示英文，登录、对话和生图仍需联网。上轮[无 VPN 验收](docs/M8.2-无VPN验收.md)只覆盖当时的测试环境。已在商店版 26.1218.6710.0 的未登录窗口复测。已登录后的完整界面、其他版本和独立便携版 Codex 尚未逐项验证。
+
+**工作方式**　仅在启动器创建的新进程中，通过私有匿名管道为缺少翻译开关的本机界面提供默认值。服务端明确返回的开关仍然优先。离线加载不开网络调试端口，不读取对话正文，不记录或上传页面信息。沿用原有用户目录和 `CODEX_HOME`，不修改 Codex 安装文件，也不复制程序、会话或配置目录。跨账号续聊仍取决于原有记录和权限。
 
 ### 从旧版升级
 
-v0.4.5 及更早版本若无法连接 GitHub，请从[官网下载页](https://sub.aigcwhale.top/launcher-updates/)手动升级一次。退出启动器后，安装版覆盖安装到原目录，便携版完整解压到新文件夹。之后可以直接在启动器中更新。
+测试安装版使用独立目录，与正式版共用登录状态和本机设置。切换前请从托盘退出当前启动器。便携版请完整解压到新文件夹。v0.4.5 及更早正式版若无法连接 GitHub，请从[官网下载页](https://sub.aigcwhale.top/launcher-updates/)手动升级一次。
 
 ### 系统托盘与重启 Codex
 
@@ -203,19 +223,19 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 本机工具与更新
 
-- **界面汉化**　在「本机工具」点「设为中文」，重启 Codex 后生效。可恢复原语言。手动选择其他语言后可点「保留更改」。翻译覆盖范围由桌面端版本决定。
+- **界面语言**　在「本机工具 → Codex 界面语言」点「启用简体中文」并确认，再从启动器重启 Codex。兼容限制、仅保存偏好和恢复步骤见上方的「离线中文（实验）」。
 - **插件市场修复**　先点「开始检测」。确认后下载 [OpenAI 插件目录的指定版本](https://github.com/openai/plugins/tree/9eb71b6f05d57134d5f7ec35875f9e6bf0338eb4)，校验 SHA-256 和清单，再由 Codex CLI 检查。原目录保留在 Codex 目录的 `.tmp/whale-before-*`，验证失败会尝试恢复。只刷新受信任的 Git 来源。修复不自动安装插件，仍须满足账号和工作区的权限要求。
 - **启动器更新**　默认在启动时及每 6 小时检查 AI Whale 正式版。可在设置中关闭自动检查，或点左下角版本号后手动检查。点击「更新并重启」后验证更新清单签名和安装文件的 SHA-256。独立更新程序复核文件并等待旧进程退出，再安装和打开新版。启动器尚无 Windows Authenticode 代码签名，系统可能显示未知发布者。手动下载时可在 PowerShell 运行 `Get-FileHash -Algorithm SHA256 文件路径` 并与配套 `SHA256SUMS.txt` 核对。
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.4.6-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
+使用本次构建配套的 `AI-Whale-Launcher-0.5.0-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 
 ```powershell
 # 构建内嵌的 Rust 历史组件、启动器、测试和两种包
-pwsh -NoProfile -File ./build.ps1
+pwsh -NoProfile -File ./build.ps1 -Candidate
 
 # 只编译和运行基础测试
 pwsh -NoProfile -File ./build.ps1 -TestOnly
@@ -223,10 +243,17 @@ pwsh -NoProfile -File ./build.ps1 -TestOnly
 # 仅构建本地便携包，使用独立版本目录并使该目录的旧签名与清单失效
 pwsh -NoProfile -File ./build.ps1 -PortableOnly
 
-# 仅适用于 beta 版本源码，在单独的版本目录生成两个测试包，保留正式更新清单
-# pwsh -NoProfile -File ./build.ps1 -LocalBeta
+# 离线验证中文偏好和翻译开关，前者需要已安装的 Codex CLI，后者需要 Node.js
+./build/app/Suite.exe language
+node tests/OfflineChinese.cjs
 
-# 维护者使用已配置的 Windows 密钥容器签署版本目录内的候选包，随后生成配套源码包
+# 可选的商店版验收，单独打开一个全新未登录的临时测试窗口
+# ./build/app/Suite.exe offline-window
+
+# 可选的商店版重载验收，使用临时未登录窗口检查启动器退出及两次重载后的中文显示
+# ./build/app/Suite.exe offline-lifecycle
+
+# 维护者使用已配置的 Windows 密钥容器签署正式版清单，随后生成配套源码包
 # pwsh -NoProfile -File ./build.ps1 -Candidate -Sign
 # pwsh -NoProfile -File ./tools/PackageSource.ps1
 ```
@@ -261,6 +288,13 @@ node ./tests/ui.cjs
 ./build/app/Suite.exe tools
 ./build/app/Suite.exe language
 ./build/app/Suite.exe projects
+node ./tests/OfflineChinese.cjs
+./build/app/Suite.exe offline-slow
+
+# 可选。用隔离的未登录窗口验证退出启动器、重载、重开和恢复英文
+./build/app/Suite.exe offline-lifecycle
+# 测试独立便携桌面端时指定实际程序。需有可验证的程序签名和内置语言资源
+./build/app/Suite.exe offline-lifecycle --desktop 'D:\Codex\app\ChatGPT.exe'
 
 # 使用临时测试密钥和独立安装目录验证进程交接。需要构建缓存中的 NSIS 3.11
 pwsh -NoProfile -File ./tests/UpdateFlow.ps1
