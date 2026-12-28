@@ -85,6 +85,15 @@ namespace AIWhale {
         public string billing {get;set;}
         public string mode {get;set;}
     }
+    internal sealed class VideoCapabilities {
+        public bool available {get;set;}
+        public bool enabled {get;set;}
+        public bool can_submit {get;set;}
+        public bool can_poll {get;set;}
+        public long group_id {get;set;}
+        public string[] models {get;set;}
+        public string mode {get;set;}
+    }
     internal enum ImageResponseShape { Other, DisableOnly, Omitted }
     internal sealed class Account {
         public string name {get;set;}
@@ -97,6 +106,7 @@ namespace AIWhale {
         public bool enabled {get;set;}
         public Group[] groups {get;set;}
         public ImageCapabilities image {get;set;}
+        public VideoCapabilities video {get;set;}
         internal ImageResponseShape ImageShape {get;set;}
     }
     internal sealed class Pair {
@@ -135,7 +145,7 @@ namespace AIWhale {
         // This origin and all paths are compiled in. No token crosses a redirect.
         internal static T Call<T>(string endpoint, object body, string session=null) where T:class {
             switch(endpoint){
-                case "start": case "exchange": case "status": case "group": case "image": case "logout": case "token":break;
+                case "start": case "exchange": case "status": case "group": case "image": case "video": case "video-token": case "logout": case "token":break;
                 default:throw new InvalidOperationException();
             }
             var req=Request(Site+"/api/v1/launcher/"+endpoint,10000);

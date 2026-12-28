@@ -15,41 +15,65 @@ namespace AIWhale {
     // read from TOML can identify text to remove, never a program to launch.
     internal static class ImageMcpConfig {
         internal const string Name="ai_whale_image";
-        const string FileName="WhaleImageMcp.exe";
-        const string Start="# >>> AI Whale launcher / image MCP v1";
-        const string End="# <<< AI Whale launcher / image MCP v1";
-        internal static bool Marked(string text){return text.Contains(Start) || text.Contains(End);}
         internal const string ConflictMessage="无法确认旧生图配置。请检查 config.toml 中的 ai_whale_image，原设置已保留。";
+        static readonly ManagedMcpConfig Image=new ManagedMcpConfig(false);
+        internal static bool Marked(string text){return Image.Marked(text);}
+        internal static string Plan(string text,string executable,string previousExecutable=null){return Image.Plan(text,executable,previousExecutable);}
+        internal static string Remove(string text,string previousExecutable){return Image.Remove(text,previousExecutable);}
+        internal static string RemoveManaged(string text,Func<string,bool> managed){return Image.RemoveManaged(text,managed);}
+    }
 
-        static Notice Conflict(){
+    internal sealed class ManagedMcpConfig {
+        internal static readonly ManagedMcpConfig Video=new ManagedMcpConfig(true);
+        readonly string Name,FileName,Start,End;
+        readonly bool video;
+        readonly Regex Section,ClosingLine;
+        internal ManagedMcpConfig(bool isVideo){
+            video=isVideo;
+            Name=video?"ai_whale_video":ImageMcpConfig.Name;
+            FileName=video?"WhaleVideoMcp.exe":"WhaleImageMcp.exe";
+            string label=video?"video":"image";
+            Start="# >>> AI Whale launcher / "+label+" MCP v1";
+            End="# <<< AI Whale launcher / "+label+" MCP v1";
+            Section=new Regex(
+            @"(?m)^[ \t]*"+Regex.Escape(Start)+@"[ \t]*\r?\n"+
+            @"[ \t]*\[mcp_servers\."+Name+@"\][ \t]*\r?\n"+
+            @"(?:[ \t]*(?:command|args"+(video?"|tool_timeout_sec":"")+@")[ \t]*=[ \t]*(?:[0-9.]+|""[^""\r\n]*""|'[^'\r\n]*'|\[[^#\r\n]*\])[ \t]*\r?\n){" + (video?"3":"2") + "}");
+            ClosingLine=new Regex(@"(?m)^[ \t]*"+Regex.Escape(End)+@"[ \t]*(?:\r?\n|\z)");
+        }
+        internal bool Marked(string text){return text.Contains(Start) || text.Contains(End);}
+
+        Notice Conflict(){
+            if(video)return new Notice("视频 MCP 配置已被占用或修改。已保留原配置，本次不启用 AI Whale 视频。");
             return new Notice("生图 MCP 配置已被占用或修改。已保留原配置，本次不启用 AI Whale 生图。");
         }
-        static void CheckPath(string path){
+        void CheckPath(string path){
             try {
                 if(!String.IsNullOrEmpty(path) && path.Length>3 && path[1]==':' && path[2]=='\\' &&
                    path.IndexOf(':',2)<0 && path.IndexOfAny(Path.GetInvalidPathChars())<0 &&
                    Path.GetFullPath(path)==path && Path.GetFileName(path)==FileName)return;
             }catch(ArgumentException){}catch(NotSupportedException){}catch(PathTooLongException){}
-            throw new Notice("生图助手的本机路径无效。");
+            throw new Notice((video?"视频":"生图")+"助手的本机路径无效。");
         }
-        static string Block(string path,string nl){
+        string Block(string path,string nl){
             // Both surrounding line breaks belong to this addition, even
             // when the original file had no final newline.
             return nl+Start+nl+"[mcp_servers."+Name+"]"+nl+
-                "command = \""+path.Replace("\\","\\\\")+"\""+nl+"args = [\"stdio\"]"+nl+End+nl;
+                "command = \""+path.Replace("\\","\\\\")+"\""+nl+"args = [\"stdio\"]"+nl+
+                (video?"tool_timeout_sec = 210"+nl:"")+End+nl;
         }
 
-        static bool IsHelper(string command){
+        bool IsHelper(string command){
             if(command==null)return false;
             // A Windows command can resolve to the same program without .exe.
             string path=command.Trim().Trim('"').Replace('/','\\');
             return path.IndexOf(FileName,StringComparison.OrdinalIgnoreCase)>=0 ||
                 String.Equals(path.Substring(path.LastIndexOf('\\')+1),Path.GetFileNameWithoutExtension(FileName),StringComparison.OrdinalIgnoreCase);
         }
-        static bool ImageTool(string name){
+        bool ImageTool(string name){
             return name=="generate_image" || name=="edit_image" || name=="get_image_task";
         }
-        static void RequireFree(TomlTable root){
+        void RequireFree(TomlTable root){
             if(!root.ContainsKey("mcp_servers"))return;
             var servers=Provider.Table(root,"mcp_servers");
             if(servers==null || servers.Kind==ObjectKind.InlineTable)throw Conflict();
@@ -61,6 +85,7 @@ namespace AIWhale {
                 if(IsHelper(Provider.Value(server,"command")) ||
                    (args!=null && args.OfType<string>().Any(IsHelper)))throw Conflict();
 
+                if(video)continue;
                 // Do not infer paid image capability from arbitrary URLs,
                 // comments or unrelated image viewers. Check explicit signals.
                 object enabled;
@@ -75,11 +100,14 @@ namespace AIWhale {
 
         // An exact string match alone could refer to text in a multiline
         // literal. Verify the actual server and every unrelated parsed value.
-        static void Verify(TomlTable full,TomlTable plain,string path){
+        void Verify(TomlTable full,TomlTable plain,string path){
             var servers=Provider.Table(full,"mcp_servers");
             var entry=Provider.Table(servers,Name);
-            if(entry==null || entry.Count!=2 || Provider.Value(entry,"command")!=path ||
+            if(entry==null || entry.Count!=(video?3:2) || Provider.Value(entry,"command")!=path ||
                !entry.ContainsKey("args"))throw Conflict();
+            object timeout;
+            if(video && (!entry.TryGetValue("tool_timeout_sec",out timeout) ||
+               !(Object.Equals(timeout,210L) || Object.Equals(timeout,210.0))))throw Conflict();
             var args=entry["args"] as TomlArray;
             if(args==null || args.Count!=1 || !Object.Equals(args[0],"stdio"))throw Conflict();
             servers.Remove(Name);
@@ -87,30 +115,25 @@ namespace AIWhale {
             if(!Provider.SameMcpSettings(full,plain))throw Conflict();
         }
 
-        internal static string Plan(string text,string executable,string previousExecutable=null){
+        internal string Plan(string text,string executable,string previousExecutable=null){
             CheckPath(executable);
             return Change(text,executable,previousExecutable??executable);
         }
-        internal static string Remove(string text,string previousExecutable){
+        internal string Remove(string text,string previousExecutable){
             return Change(text,null,previousExecutable);
         }
         // Reinstall can leave config.toml behind without the encrypted owner.
         // No existence check, file read or process start uses this path.
-        internal static string RemoveManaged(string text,Func<string,bool> managed){
+        internal string RemoveManaged(string text,Func<string,bool> managed){
             if(managed==null)throw Conflict();
             return Change(text,null,null,managed);
         }
 
         // Codex can append unrelated tables before the closing comment.
-        // Locate just the header and its two settings. Verify() below checks
+        // Locate just the header and its managed settings. Verify() below checks
         // their parsed values and the entire document after removal.
-        static readonly Regex ImageSection=new Regex(
-            @"(?m)^[ \t]*"+Regex.Escape(Start)+@"[ \t]*\r?\n"+
-            @"[ \t]*\[mcp_servers\."+Name+@"\][ \t]*\r?\n"+
-            @"(?:[ \t]*(?:command|args)[ \t]*=[ \t]*(?:""[^""\r\n]*""|'[^'\r\n]*'|\[[^#\r\n]*\])[ \t]*\r?\n){2}");
-        static readonly Regex ClosingLine=new Regex(@"(?m)^[ \t]*"+Regex.Escape(End)+@"[ \t]*(?:\r?\n|\z)");
-        static string Detach(string text){
-            var section=ImageSection.Match(text);
+        string Detach(string text){
+            var section=Section.Match(text);
             var end=ClosingLine.Match(text);
             if(!section.Success || !end.Success || section.Index+section.Length>end.Index)throw Conflict();
             int at=section.Index;
@@ -123,7 +146,7 @@ namespace AIWhale {
             }
             return text.Remove(end.Index,end.Length).Remove(at,section.Index+section.Length-at);
         }
-        static string Change(string text,string executable,string trustedPath,Func<string,bool> managed=null){
+        string Change(string text,string executable,string trustedPath,Func<string,bool> managed=null){
             if(managed==null)CheckPath(trustedPath);
             if(text==null)throw Conflict();
             var plain=Provider.Parse(text);

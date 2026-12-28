@@ -68,7 +68,10 @@ namespace AIWhale {
                 if(!diagnosticOpen && !previewOpen)await Task.WhenAll(Check(false),CheckCodex(false));
             };
             installWatch.Tick+=async (s,e)=>{if(Visible && !Ready && !busy && initialized && !IsDisposed && !previewOpen)await InspectChange();};
-            refresh.Tick+=async (s,e)=>{if(Visible)await PollUsage(false);};
+            refresh.Tick+=async (s,e)=>{
+                if(Visible)await PollUsage(false);
+                await PollVideo();
+            };
             FormClosing+=(s,e)=>{
                 if(e.CloseReason==CloseReason.WindowsShutDown)return;
                 if(!exiting && TrayEnabled && e.CloseReason==CloseReason.UserClosing){
@@ -172,6 +175,7 @@ namespace AIWhale {
                 authTitle,packageProgress,verified=Verified,
                 busy,account=showUsage?RelaySelection.View(account,usage.Ready):null,
                 image=showUsage?ImageView():null,
+                video=showUsage?VideoView():null,
                 usage=showUsage?usage.View():null,
                 // A confirmed change may rotate the scope. Attribute only this final
                 // render to the previous selection, never a refresh or a failed write.

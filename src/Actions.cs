@@ -225,7 +225,7 @@ namespace AIWhale {
                                     usage.RequireLaunch();
                                 }
                             }
-                            if(ImageAccount.Enabled(account))images.Select(account,SessionFor(accountStamp));
+                            if(ImageAccount.Enabled(account) || VideoPolicy.Enabled(account))images.Select(account,SessionFor(accountStamp));
                         }
                     }
                     stop.Token.ThrowIfCancellationRequested();
@@ -312,7 +312,7 @@ namespace AIWhale {
                             checkApplied();
                             op.BeginWrite(stop.Token);
                             op.Report("launch","正在通过"+route+"通道打开 Codex");
-                            if(relay && images.Executable!=null){
+                            if(relay && images.AnyPrepared){
                                 var current=account;
                                 await Task.Run(()=>images.Activate(home,current,guardImages));
                                 guardImages();
@@ -327,7 +327,7 @@ namespace AIWhale {
                                     "当前版本不支持离线加载，已保留语言设置。";
                             }
                         }else message="已应用"+route+"通道，直接打开 Codex 也会使用它。";
-                        if(relay && action!="launch" && images.Executable!=null){
+                        if(relay && action!="launch" && images.AnyPrepared){
                             var current=account;
                             guardImages();
                             await Task.Run(()=>images.Activate(home,current,guardImages));
@@ -337,6 +337,7 @@ namespace AIWhale {
                     }
                     if(localeChanged){message+="检测到语言被手动修改，已保留当前设置。";partial=true;}
                     if(!String.IsNullOrEmpty(images.Warning)){message+=images.Warning;partial=true;}
+                    if(!String.IsNullOrEmpty(images.Video.Warning)){message+=images.Video.Warning;partial=true;}
                     if(nativeReport.missing>0)message+="部分记录缺少本地文件，详见「对话与项目」。";
                     else if(nativeReport.encrypted)message+="部分加密上下文可能需要切回原账号续聊。";
                     switching=op.Result(partial?"partial":"done",message);
@@ -494,6 +495,10 @@ namespace AIWhale {
                         historyResult=null;historyChoices=null;
                         if(r.value!="relay" && r.value!="direct")return;
                         if(prefs.mode==r.value)return;
+                        if(r.value=="direct"){
+                            var videoMessage=await Task.Run(()=>VideoRegistration.Stop(false));
+                            if(videoMessage!="")Tip(videoMessage);
+                        }
                         if(r.value=="direct" && !StoreApp.Running()){
                             var imageMessage=await Task.Run(()=>ImageRegistration.Stop());
                             if(imageMessage!="")Tip(imageMessage);
@@ -531,6 +536,12 @@ namespace AIWhale {
                         if(prefs.mode=="relay")await Login(r.action=="login-browser");
                         break;
                     case "logout":await LogoutRelay();break;
+                    case "video-enable":case "video-disable":
+                        await ChangeVideo(r);saved=r;
+                        if(r.action=="video-enable")await LaunchOrOffer("视频已开启，下次通过 AI Whale 启动 Codex 后生效。",saved:r);
+                        break;
+                    case "video-refresh":case "video-open":case "video-copy":
+                        await VideoAction(r);break;
                     case "image-enable":case "image-confirm":case "image-model":case "image-disable":
                         await ChangeImage(r);saved=r;
                         if(r.action!="image-disable")await LaunchOrOffer(r.action=="image-model"?

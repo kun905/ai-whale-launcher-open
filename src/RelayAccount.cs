@@ -22,6 +22,12 @@ namespace AIWhale {
             bool? confirmed=receipt!=null && receipt.TryGetValue("enabled",out raw)?(raw as bool?):null;
             if(confirmed!=expected)throw new Notice("未能确认生图开关状态，请刷新账户核对。",502);
         }
+        internal virtual void SetVideo(string session,bool enabled){
+            var receipt=Net.Call<Dictionary<string,object>>("video",new {enabled},session);
+            object result;
+            if(receipt==null || !receipt.TryGetValue("enabled",out result) || !Object.Equals(enabled,result))
+                throw new Notice("视频开关未得到确认，请刷新账户核对。",502);
+        }
         internal virtual void Change(string session,long id){
             if(!Net.Call<GroupReceipt>("group",new {group_id=id},session).changed)
                 throw new Notice("未能确认本机换组，请刷新核对。",502);
@@ -63,6 +69,7 @@ namespace AIWhale {
             if(!usage.Fail(ticket,stamp,status,DateTimeOffset.UtcNow,changingGroup))return ChangedSession();
             if(status==401 && stamp!=null && stamp==SessionStamp()){
                 File.Delete(IO.SessionFile);
+                VideoRegistration.Stop();
                 ImageRegistration.Stop();
                 ImagePreference.Clear();
             }
@@ -131,7 +138,7 @@ namespace AIWhale {
             if(!usage.Owns(ticket,SessionStamp()))throw ChangedSession();
             usage.Reset();
             File.Delete(IO.SessionFile);
-            string note=await Task.Run(()=>ImageRegistration.Stop());
+            string note=await Task.Run(()=>VideoRegistration.Stop()+ImageRegistration.Stop());
             ImagePreference.Clear();
             Tip("本机授权已撤销。"+note);
         }
@@ -166,7 +173,9 @@ namespace AIWhale {
                 r.action=="history-open" || r.action=="history-import";
             bool device=r.action=="logout" || r.action=="group" || r.action=="recharge" || r.action=="copy-device" ||
                 r.action=="image-enable" || r.action=="image-confirm" ||
-                r.action=="image-disable" || r.action=="image-model";
+                r.action=="image-disable" || r.action=="image-model" ||
+                r.action=="video-enable" || r.action=="video-disable" || r.action=="video-refresh" ||
+                r.action=="video-open" || r.action=="video-copy";
             if(prefs.mode!="relay"){
                 if(device || !String.IsNullOrEmpty(r.scope))throw ChangedSession();
                 return;

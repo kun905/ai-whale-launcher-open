@@ -57,7 +57,7 @@ namespace AIWhale {
         }
         static string UnreadableBase(byte[] input){
             string raw=System.Text.Encoding.UTF8.GetString(input);
-            if(raw.Contains("mcp_servers") || ImageMcpConfig.Marked(raw))
+            if(raw.Contains("mcp_servers") || ImageMcpConfig.Marked(raw) || ManagedMcpConfig.Video.Marked(raw))
                 throw new Notice("无法解析包含 MCP 设置的 config.toml。已保留原文件，请先检查配置格式。");
             return "";
         }
@@ -202,7 +202,7 @@ namespace AIWhale {
             // config. Recovery may normalize only the exact pre-launch bytes.
             bool recovering=restore && saved!=null && saved.pending && saved.replacing && saved.before==IO.Hash(before);
             bool rebuild=replaceRoute && !restore;
-            var channel=ImageRegistration.Plain(home,before);
+            var channel=VideoRegistration.Plain(ImageRegistration.Plain(home,before));
             var raw=rebuild || recovering?null:IO.Utf8.GetString(channel);
             var plain=rebuild || recovering?Provider.LaunchBase(channel):Provider.SharedPlain(raw);
             var initial=saved??new Record{config=plain,existed=File.Exists(cfg.FileName),homeKey=Key(home)};
@@ -233,7 +233,7 @@ namespace AIWhale {
             cancel.ThrowIfCancellationRequested();
             if(!before.SequenceEqual(cfg.Read()))throw new Notice("Codex 配置已变化，请重新切换。");
             operation.Report("backup","正在备份并核对原通道配置");
-            if((rebuild || channel!=before || imageExe!=null) && before.Length>0 && !before.SequenceEqual(next))Archive(home,before);
+            if((rebuild || channel!=before || imageExe!=null || (images!=null && images.Video.Prepared)) && before.Length>0 && !before.SequenceEqual(next))Archive(home,before);
             if(relay)Provider.InstallHelper();
             operation.Plan.Recheck(home,target,cancel);
             guard();
@@ -247,6 +247,7 @@ namespace AIWhale {
             operation.StartedWrite=true;
             bool written=false,synced=false;
             try{
+                VideoLaunch.Begin(relay && images!=null?images.Video:null);
                 ImageRegistration.Begin(home,imageExe);
                 if(rebuild || !before.SequenceEqual(next) || !File.Exists(cfg.FileName))IO.Write(cfg.FileName,next,before);
                 written=true;

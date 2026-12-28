@@ -1,6 +1,23 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.6.0 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.7.0-beta.1 本地测试版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+
+官网和自动更新仍提供 [v0.6.0 正式版](https://github.com/kun905/ai-whale-downloads/releases/tag/v0.6.0)。本分支增加独立视频助手，服务端默认关闭。仅安装本地测试包无法开通视频权限。
+
+### AI 视频（需服务端单独开放）
+
+1. 测试版与正式版共用登录和设置。先退出托盘里的旧启动器。登录 AI Whale 后，在首页或账号面板点「AI 视频」，打开「在 Codex 中生成视频」，点「确认开启」。保存工作，退出 Codex，再通过 AI Whale 启动。正式版 v0.6.0 和未获开放的设备看不到入口。
+2. 可以先对 Codex 说「帮我设计一个清晨海面日出的镜头。先用 Seedance 2.0 Mini 询价，4 秒、480p、横屏、无声，先别生成。」视频询价不收费，GPT 对话仍沿用原来的计费方式。
+3. 满意后再说「按这版分镜生成一条视频。」核对弹窗里的提示词、模型、秒数、画面比例、声音、保存位置和预计冻结额，点「确认并提交」才会发给视频渠道。关闭窗口、点取消或 90 秒未确认都不会提交。视频共用站内余额，不能单独设置消费限额。实际用量可能高于预估，提交后无法取消。
+4. 保持 AI Whale 运行，缩到托盘也可以。点「AI 视频 → 本机任务」查看进度，或在原项目让 Codex「查上一条视频，完成后保存，不要重新生成」。优先保存到当前项目的 videos 文件夹，目录不可用时改存 Windows「视频」下的 AI Whale 文件夹。点「查看文件」即可定位。
+5. 断线或重启后先点「查进度」。下载中断请点「重新下载」，两者都只查原单。链接最长保留 24 小时，成片请尽快备份。提示补款时请及时补足余额。提示待人工核对时复制编号联系客服，不要重发。
+6. 关闭视频开关只会停止新任务，旧任务仍会处理和结算。撤销设备授权后，这台电脑将无法继续查单。请先保存成片，再撤销、卸载或更换电脑。切回旧启动器前，先在测试版中关闭视频并退出 Codex，重新通过测试版启动一次以更新配置。
+
+当前只支持文字生成 4–15 秒视频，暂不接收图片、参考视频或本地文件。具体可用模型见「AI 视频 → 如何用 Seedance 生成视频」。
+
+独立 MCP `ai_whale_video` 提供 `estimate_video`、`create_video`、`list_video_tasks` 和 `get_video_task`。授权与计费身份按设备区分，开启视频不会改变对话分组或生图开关。询价只传计价参数。申请本次提交授权时另传请求正文的 SHA-256 摘要，确认后才把完整提示词发给视频渠道。
+
+启动器在当前 Windows 账号下加密保存任务信息。记录不含提示词原文、临时下载链接或访问凭证。MP4 是普通文件，和项目一起同步或提交前请检查内容。Codex 只能通过视频工具查询当前项目的记录，启动器能在本机查看这个设备的近期记录。更多细节见[视频验收说明](docs/v0.7.0-beta.1-video.md)。
 
 ### Codex 首次安装与版本提醒
 
@@ -245,13 +262,13 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.6.0-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
+使用本次构建配套的 `AI-Whale-Launcher-0.7.0-beta.1-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -LocalBeta` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 
 ```powershell
 # 构建内嵌的 Rust 历史组件、启动器、测试和两种包
-pwsh -NoProfile -File ./build.ps1 -Candidate
+pwsh -NoProfile -File ./build.ps1 -LocalBeta
 
 # 只编译和运行基础测试
 pwsh -NoProfile -File ./build.ps1 -TestOnly
@@ -269,9 +286,9 @@ node tests/OfflineChinese.cjs
 # 可选的商店版重载验收，使用临时未登录窗口检查启动器退出及两次重载后的中文显示
 # ./build/app/Suite.exe offline-lifecycle
 
-# 维护者使用已配置的 Windows 密钥容器签署正式版清单，随后生成配套源码包
-# pwsh -NoProfile -File ./build.ps1 -Candidate -Sign
-# pwsh -NoProfile -File ./tools/PackageSource.ps1
+# 维护者使用已配置的 Windows 密钥容器签署本地测试清单，随后生成配套源码包
+# pwsh -NoProfile -File ./build.ps1 -LocalBeta -Sign
+# pwsh -NoProfile -File ./tools/PackageSource.ps1 -BetaOnly
 ```
 
 首次构建通过锁文件获取 Rust 依赖，并下载指定版本的 WebView2 SDK、Tomlyn、Json.NET、Zstandard 和 NSIS。构建脚本校验下载包的哈希，支持用 `-Cache` 指定这些下载包的缓存目录。运行文件位于 `build/app`，安装包、便携包和校验清单位于 `dist`。

@@ -76,7 +76,7 @@ namespace AIWhale {
 
         // Publish only a complete file, never replace an existing executable.
         // Two launcher instances may prepare the same version concurrently.
-        static void Install(string path,byte[] bytes) {
+        internal static void Install(string path,byte[] bytes) {
             var directory=UpdateTarget.DirectoryPath(Path.GetDirectoryName(path));
             Directory.CreateDirectory(directory);
             UpdateTarget.DirectoryPath(directory);

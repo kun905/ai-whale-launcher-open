@@ -86,6 +86,10 @@ class Gateway(http.server.BaseHTTPRequestHandler):
         else:
             self.send_error(400)
             return
+        self.respond(item)
+
+    def respond(self, item):
+        state = self.server
         res = dict(id="resp_" + str(state.requests), object="response", created_at=int(time.time()),
                    model="gpt-5.4", status="completed", output=[item],
                    usage=dict(input_tokens=1, output_tokens=1, total_tokens=2))
@@ -111,7 +115,8 @@ class Gateway(http.server.BaseHTTPRequestHandler):
 
 
 class Codex:
-    def __init__(self, cli, folder, port):
+    def __init__(self, cli, folder, port, extra_servers="", approval_server=SERVER, image_helper=None):
+        self.approval_server = approval_server
         self.events = []
         self.seq = 0
         env = {k: v for k, v in os.environ.items() if k.upper() in (
@@ -134,10 +139,11 @@ env_key="LOCAL_FIXTURE_TOKEN"
 request_max_retries=0
 stream_max_retries=0
 [mcp_servers.{SERVER}]
-command={json.dumps(sys.executable)}
-args={json.dumps(["-I", str(FIXTURE), str(folder)])}
+command={json.dumps(str(image_helper) if image_helper else sys.executable)}
+args={json.dumps(["stdio"] if image_helper else ["-I", str(FIXTURE), str(folder)])}
 required=true
 tool_timeout_sec=12
+{extra_servers}
 ''', encoding="utf-8")
         version = subprocess.check_output([cli, "--version"], env=env, cwd=folder,
                                           stderr=subprocess.DEVNULL, timeout=10)
@@ -168,7 +174,7 @@ tool_timeout_sec=12
         if "method" in msg:
             if "id" in msg:
                 check(msg["method"] == "mcpServer/elicitation/request"
-                      and msg["params"]["serverName"] == SERVER
+                      and msg["params"]["serverName"] == getattr(self, "approval_server", SERVER)
                       and msg["params"]["mode"] == "form", "Unexpected request: " + msg["method"])
                 self.asked = True
                 self.send(dict(id=msg["id"], result=dict(action=self.decision, content={}, _meta=None)))

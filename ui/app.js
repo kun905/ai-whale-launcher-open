@@ -4,7 +4,7 @@ const $ = id => document.getElementById('wl-'+id)
 const whaleLogo=connectWhaleLogo()
 const bridge = window.chrome.webview
 const scopedActions=new Set(['group','logout','recharge','copy-device','launch','history-list','history-open','history-now','history-import',
-  'image-enable','image-confirm','image-disable','image-model'])
+  'image-enable','image-confirm','image-disable','image-model','video-enable','video-disable','video-refresh','video-open','video-copy'])
 const post = (action,value='')=>{
   const message={action,value:String(value)}
   if(scopedActions.has(action)&&state?.mode==='relay'&&state.usage?.scope)message.scope=state.usage.scope
@@ -53,7 +53,7 @@ function dismissConfirmation(accepted=false){
   delete $('dialog').dataset.image
   delete $('dialog').dataset.offline
   delete $('dialog').dataset.codex
-  imageConsent=null;languageConsent=null
+  imageConsent=null;videoConsent=null;languageConsent=null
   bind('accept',null)
   label('question','');label('detail','')
 }
@@ -61,7 +61,7 @@ bind('stay',dismissConfirmation)
 $('dialog').addEventListener('cancel',dismissConfirmation)
 const sheet=$('sheet')
 const panes=[...sheet.querySelectorAll('[data-pane]')]
-const titles={groups:'本机分组',image:'AI 生图',wallet:'AI Whale 账号',official:'官方账号',login:'登录 AI Whale',settings:'设置',version:'版本与更新',thread:'本机对话'}
+const titles={groups:'本机分组',image:'AI 生图',video:'AI 视频',wallet:'AI Whale 账号',official:'官方账号',login:'登录 AI Whale',settings:'设置',version:'版本与更新',thread:'本机对话'}
 const systemMotion=matchMedia('(prefers-reduced-motion: reduce)')
 const pages=['launch','history','tools']
 const levelNames={3:'低价',6:'标准',25:'高阶'}
@@ -99,6 +99,7 @@ function showSheet(name,back=''){
   if(!state||$('main').hidden||!Object.hasOwn(titles,name))return
   if(name==='groups'&&!relayAccount(state))name='login'
   if(name==='image'&&!imageOffer(state))return
+  if(name==='video'&&!videoOffer(state))return
   previousSheet=back
   sheet.dataset.view=name
   label('sheet-title',titles[name])
@@ -184,6 +185,8 @@ bind('quick-image',()=>showSheet('image'))
 bind('quick-toggle',()=>$('image-toggle').click())
 bind('wallet-group',()=>showSheet('groups','wallet'))
 bind('wallet-image',()=>showSheet('image','wallet'))
+bind('quick-video',()=>showSheet('video'))
+bind('wallet-video',()=>showSheet('video','wallet'))
 bind('groups-refresh',()=>$('refresh').click())
 systemMotion.addEventListener('change',()=>{
   if(!state)return
@@ -1112,7 +1115,7 @@ bind('stop-update',stopUpdate)
 bind('refresh',()=>post('refresh'));bind('devices',()=>post('devices'));bind('limits',()=>post('limits'))
 bind('copy-device',()=>post('copy-device'))
 bind('recharge',()=>confirmAction('前往安全收银台？','请确认浏览器当前登录的是 '+(state.account.email||state.account.name||'同一个站内账号')+'。付款后返回启动器，将自动刷新余额。','打开收银台',()=>post('recharge'),true))
-const logout=()=>confirmAction('撤销本机授权？','当前电脑将无法再发起新的 AI Whale 请求。已开始的请求仍会结算，其他设备不受影响。','撤销并退出',()=>post('logout'))
+const logout=()=>confirmAction('撤销本机授权？','当前电脑将无法再发起新的 AI Whale 请求。已开始的请求仍会结算，其他设备不受影响。'+(state.video?.canPoll?'\n本机将无法再查询视频，请先保存需要的成片。':''),'撤销并退出',()=>post('logout'))
 bind('logout',logout);bind('forget',logout)
 bind('cancel-pair',()=>post('cancel'))
 bind('browser',()=>post(state.code?'pair-browser':'login-browser'))
@@ -1438,6 +1441,88 @@ function drawImage(s){
   label('image-issue',!freshUsage(s)?'请刷新账户后再试。':issue||'')
   hide('image-attention',!review&&!issue&&freshUsage(s))
 }
+const videoOffer=s=>relayAccount(s)&&s.usage?.scope?s.video:null
+const videoReady=s=>!!videoOffer(s)&&freshUsage(s)&&s.video.ready&&!s.busy
+const videoDialogKey=s=>{
+  const v=videoOffer(s)
+  return JSON.stringify([s.usage?.scope,s.busy,s.shared?.pending,v?.enabled,v?.available,v?.consent,v?.models])
+}
+let videoConsent=null,videoListKey='',videoScope=''
+function enableVideo(enable){
+  if(!videoReady(state)||enable&&(!state.video.available||state.shared?.pending))return
+  const key=videoDialogKey(state)
+  const text=enable?
+    '本机会单独使用视频密钥，与对话和生图共用余额。询价不发送完整提示词。确认费用后，启动器才会把提示词提交给视频渠道。每次先冻结预估金额，最终按实际用量结算，可能需要补款。视频暂不支持单独限额。':
+    '关闭后不能创建新视频。已提交的任务仍会处理和结算，仍可在此查看或下载。对话和生图不受影响。'
+  confirmAction(enable?'允许这台电脑生成视频？':'关闭视频生成？',text,enable?'确认开启':'关闭视频',()=>{
+    if(videoReady(state)&&key===videoDialogKey(state))post(enable?'video-enable':'video-disable')
+  },true)
+  videoConsent=key
+}
+bind('video-toggle',()=>enableVideo(!state.video?.enabled))
+bind('video-reconnect',()=>enableVideo(true))
+function drawVideo(s){
+  const v=videoOffer(s),box=$('video-jobs')
+  for(const id of ['quick-video','wallet-video'])hide(id,!v)
+  if(!v){
+    box.replaceChildren();videoListKey='';videoScope=''
+    $('video-guide').open=false
+    label('video-models','');label('video-status','');label('video-count','');label('wallet-video-state','')
+    return
+  }
+  const ready=videoReady(s),jobs=Array.isArray(v.tasks)?v.tasks:[]
+  const active=jobs.filter(job=>['running','queued','confirming','download'].includes(job.state)).length
+  const status=!v.enabled?'已关闭':!v.available?'暂停服务':!v.consent?'待确认':v.applied?'已连接':'待重启'
+  $('quick-video').title='AI 视频 · '+status+(active?' · '+active+' 个进行中':'')
+  $('quick-video').setAttribute('aria-label',$('quick-video').title)
+  $('quick-video').dataset.live=active?'working':v.applied?'ready':'off'
+  label('wallet-video-state',active?active+' 个进行中':status)
+  label('video-status',!freshUsage(s)?'请先刷新 AI Whale 账户':!v.available?'新任务暂未开放，可查看已有任务':
+    !v.enabled?'默认关闭，每次提交都需要你确认':
+    !v.consent?'请重新核对本机授权':!v.applied?'下次通过 AI Whale 启动 Codex 时生效':
+    !v.canSubmit?'暂时不能提交，请检查余额和分组':'已连接 · 在 Codex 对话中描述画面即可')
+  $('video-toggle').setAttribute('aria-checked',String(!!v.enabled))
+  $('video-toggle').disabled=!ready||!v.enabled&&(!v.available||!!s.shared?.pending)
+  hide('video-reconnect',!v.enabled||!v.available||v.consent)
+  $('video-reconnect').disabled=!ready||!!s.shared?.pending
+  if(videoScope!==s.usage.scope){
+    $('video-guide').open=!jobs.length
+    videoScope=s.usage.scope
+  }
+  label('video-models',v.models?.length?'可用模型有 '+v.models.map(m=>m.label).join('、')+'。':'当前暂无可用模型。')
+  label('video-count',active?active+' 个进行中':jobs.length?'最近 '+jobs.length+' 条':'')
+  hide('video-empty',!!jobs.length)
+  const next=JSON.stringify([videoScope,jobs,ready,v.canPoll])
+  if(videoListKey===next)return
+  videoListKey=next
+  const focus=box.contains(document.activeElement)?document.activeElement.dataset.target:''
+  box.replaceChildren()
+  for(const job of jobs){
+    const card=child(box,'article','wl-video-card')
+    const head=child(card,'div','wl-video-line')
+    child(head,'b','',job.details)
+    child(head,'span','',job.charge)
+    const note=child(card,'div','wl-video-state',job.message)
+    note.dataset.tone=job.saved?'ok':['topup','review','expired','not_found','failed'].includes(job.state)?'warn':'normal'
+    const foot=child(card,'div','wl-video-line')
+    const time=new Date(job.created*1000)
+    const day=time.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
+    child(foot,'small','',day+' · '+job.number)
+    function action(name,text){
+      const btn=child(foot,'button','wl-text',text)
+      btn.type='button'
+      btn.disabled=!ready||!v.canPoll
+      btn.dataset.target=job.id+'-'+name
+      btn.onclick=()=>{
+        if(next===videoListKey&&videoReady(state))post('video-'+name,job.id)
+      }
+      if(focus===btn.dataset.target)btn.focus({preventScroll:true})
+    }
+    action('copy','复制编号')
+    if(job.saved)action('open','查看文件')
+    else if(job.retry)action('refresh',['saved','download'].includes(job.state)?'重新下载':'查进度')
+  }
+}
 function drawWallet(s){
   const a=s.mode==='relay'&&!needsLogin(s)?s.account:null
   hide('wallet',!a);hide('pricing',!a)
@@ -1760,7 +1845,7 @@ function drawHome(s){
   }
   if(sheet.open){
     const view=sheet.dataset.view
-    if((view==='image'&&!image)||(view==='groups'||view==='wallet')&&!a||
+    if((view==='video'&&!videoOffer(s))||(view==='image'&&!image)||(view==='groups'||view==='wallet')&&!a||
       view==='official'&&relay||view==='login'&&(!relay||a))endSheet()
   }
   drawPreferences(s)
@@ -1812,6 +1897,7 @@ function draw(){
   drawCodex(s)
   drawWallet(s)
   drawImage(s)
+  drawVideo(s)
   if(!relay||!s.code)label('code','')
   if($('main').hidden){clearTierTip();endSheet();closeRecent();return}
   for(const id of ['direct','relay','primary','install','manage','add','official-login','limits','devices'])$(id).disabled=s.busy
@@ -1917,6 +2003,7 @@ bridge.addEventListener('message',e=>{
     if(markets&&activeProgram(state)?.key!==activeProgram(data)?.key)drawMarkets(null)
     if($('dialog').open&&$('dialog').dataset.requiresUsage==='true'&&!freshUsage(data))dismissConfirmation()
     if($('dialog').open&&imageConsent&&imageConsent!==imageDialogKey(data))dismissConfirmation()
+    if($('dialog').open&&videoConsent&&videoConsent!==videoDialogKey(data))dismissConfirmation()
     if(languageConsent&&languageConsent!==languageDialogKey(data))dismissConfirmation()
     if(state && ((!state.version&&data.version) || (state.channel!==data.channel&&data.version))){
       showInstaller=false;page('launch')
@@ -1932,6 +2019,8 @@ bridge.addEventListener('message',e=>{
       // when the host confirmed this device's own change, discarding any draft.
       if(sheet.dataset.view==='image'&&savedImage){
         imageDraft=null;preparingModel=false
+      }else if(sheet.dataset.view==='video'){
+        if(!['video-enable','video-disable'].includes(action))endSheet()
       }else if(['image','groups','wallet','official'].includes(sheet.dataset.view))endSheet()
     }
     state=data;draw()

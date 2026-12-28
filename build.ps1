@@ -64,6 +64,9 @@ $html=[IO.File]::ReadAllText("$PSScriptRoot/ui/index.html").Replace('__CSS__',[I
 $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/r:System.Security.dll','/r:System.Web.Extensions.dll','/win32manifest:resources\app.manifest','src\Build.cs','src\Common.cs')
 & $csc /target:exe /out:build\WhaleAuth.exe @common src\Helper.cs
 if($LASTEXITCODE){throw 'Credential helper build failed'}
+$video=@('src\VideoApi.cs','src\VideoDownload.cs','src\VideoJobs.cs','src\VideoGrant.cs')
+& $csc /target:exe /out:build\WhaleVideoMcp.exe @common @video /r:System.Windows.Forms.dll /r:System.Drawing.dll src\VideoMcp.cs src\VideoConsent.cs
+if($LASTEXITCODE){throw 'Video MCP build failed'}
 $updater=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.IO.Compression.dll','/resource:resources\update-public.xml,publicKey','/win32icon:resources\whale.ico','src\Updates.cs','src\UpdateTarget.cs','src\InstalledUpdate.cs','src\PortableUpdate.cs')
 & $csc /target:winexe /out:build\WhaleUpdate.exe @common @updater src\UpdateWorker.cs
 if($LASTEXITCODE){throw 'Update helper build failed'}
@@ -98,12 +101,14 @@ Copy-Item -LiteralPath "$nativeRoot/THIRD_PARTY_NOTICES.txt" -Destination "$bin/
 if(!(Test-Path -LiteralPath $nativeExe)){throw 'Missing native/target/release/WhaleHistory.exe. Run cargo build --release in native first.'}
 $main+=@("/resource:$nativeExe,history")
 if(!(Test-Path -LiteralPath $imageExe)){throw 'Missing native image MCP helper'}
+$main+=$video
+$main+=@('/resource:build\WhaleVideoMcp.exe,videoMcp','src\VideoRegistration.cs','src\VideoActions.cs')
 $main+=@("/resource:$imageExe,imageMcp",'src\ImageMcp.cs','src\ImageMcpConfig.cs')
 $main+=@('src\ImageAccount.cs','src\ImageRegistration.cs','src\ImageLaunch.cs','src\ImageActions.cs')
 & $csc /target:winexe /out:build\app\AIWhaleLauncher.exe @common @main
 if($LASTEXITCODE){throw 'Launcher build failed'}
 if(Test-Path tests\Suite.cs){
-    $main+=@('tests\ImageAccountTests.cs','tests\ImageRegistrationTests.cs')
+    $main+=@('tests\VideoTests.cs','src\VideoMcp.cs','src\VideoConsent.cs','tests\ImageAccountTests.cs','tests\ImageRegistrationTests.cs')
     $main+=@('tests\TrayTests.cs','tests\RestartProcessTests.cs','tests\CodexUpdateTests.cs')
     $main+=@('tests\OfflinePreferenceTests.cs','tests\OfflineChineseTests.cs')
     $main+=@("/r:$fw/WPF/UIAutomationClient.dll","/r:$fw/WPF/UIAutomationTypes.dll","/r:$fw/WPF/WindowsBase.dll")

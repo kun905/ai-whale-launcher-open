@@ -29,10 +29,24 @@ namespace AIWhale {
         // A malformed optional image section must not prevent reading a valid
         // text account. Preserve an explicit enabled=true so it can be disabled.
         internal static Account ReadStatus(Dictionary<string,object> data){
+            var video=Field(data,"video") as IDictionary<string,object>;
+            data=data.Where(p=>!String.Equals(p.Key,"video",StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(p=>p.Key,p=>p.Value);
             var raw=Field(data,"image") as IDictionary<string,object>;
             var text=data.Where(p=>!String.Equals(p.Key,"image",StringComparison.OrdinalIgnoreCase))
                 .ToDictionary(p=>p.Key,p=>p.Value);
             var account=IO.Json().ConvertToType<Account>(text);
+            if(video!=null && Field(video,"enabled") is bool){
+                var group=Field(video,"group_id");
+                account.video=new VideoCapabilities{
+                    enabled=(bool)video["enabled"],
+                    available=Object.Equals(Field(video,"available"),true),
+                    can_submit=Object.Equals(Field(video,"can_submit"),true),
+                    can_poll=Object.Equals(Field(video,"can_poll"),true),
+                    group_id=group is int || group is long?Convert.ToInt64(group):0,
+                    mode=Field(video,"mode") as string,models=Strings(Field(video,"models"))
+                };
+            }
             // When a device leaves the rollout, status offers only the off
             // switch until the user disables it, then omits image altogether.
             // A null or malformed field must never count as that omission.

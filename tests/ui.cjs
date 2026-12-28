@@ -419,6 +419,68 @@ const account={name:'Lin',email:'l•••@example.com',balance:17.8,today:1.25
    models:['gpt-image-2','gpt-image-2.5-sunburst','gpt-image-2.5-flare'],model:'',
    groupName:'GPT Image 2 生图分组',personalSkill:false,reviewed:false,issue:'',applied:false}
  const imageOn={...images,enabled:true,canSubmit:true,canReadLocal:true,model:images.models[1]}
+ // Video is an independent opt-in, and never appears for a legacy backend.
+ await dismiss()
+ assert(await page.isHidden('#wl-quick-video'))
+ const vOff={enabled:false,available:true,consent:false,applied:false,canSubmit:false,canPoll:false,ready:true,
+   models:['2.0 Mini','2.0 Fast','2.0','2.5 Flash','2.5','2.6 Flash','2.6'].map(label=>({label:'Seedance '+label})),tasks:[]}
+ const taskBase={created:1798466400,details:'Seedance 2.0 Mini · 4 秒 · 480p · 16:9',charge:'预估 2.10',
+   retry:true,state:'running',message:'生成中',number:'rhv_981705bd'}
+ const vOn={...vOff,enabled:true,consent:true,applied:true,canSubmit:true,canPoll:true,tasks:[
+   {...taskBase,id:'a'.repeat(32)},
+   {...taskBase,id:'b'.repeat(32),state:'saved',charge:'实扣 1.68',message:'已保存',number:'rhv_1c61f11a',saved:true,retry:false},
+   {...taskBase,id:'c'.repeat(32),state:'review',details:'Seedance 2.6 Flash · 15 秒 · 720p · 21:9 · 有声',charge:'预估 235.00',
+    message:'待人工核对，请凭任务号联系客服，勿重复提交',number:'rhv_36c12ac0'}]}
+ await send({...m4,image:imageOn,video:vOff})
+ assert(await page.isVisible('#wl-quick-video'))
+ await shot('video-home')
+ await click('quick-video')
+ assert.equal(await sheet.getAttribute('data-view'),'video')
+ assert.match(await text('video-status'),/默认关闭/)
+ assert.match(await text('video-models'),/2.6 Flash/)
+ await shot('video-guide')
+ await click('video-toggle')
+ assert.match(await text('detail'),/冻结.*实际用量/)
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'wl-stay')
+ await send({...m4,image:imageOn,video:vOff,usage:{...usage,scope:'device-changed'}})
+ assert.equal(await page.isVisible('#wl-dialog'),false)
+ assert.equal(await sheet.isVisible(),false)
+ await send({...m4,image:imageOn,video:vOff})
+ await openPanel('wallet')
+ await click('wallet-video')
+ await click('video-toggle')
+ await click('accept')
+ assert.deepEqual(await last(),{action:'video-enable',value:'',scope:usage.scope})
+ await send({...m4,image:imageOn,video:vOn,usage:{...usage,scope:'video-on'},choice:{source:usage.scope,action:'video-enable'}})
+ assert.equal(await sheet.getAttribute('data-view'),'video')
+ assert.equal(await page.getAttribute('#wl-video-toggle','aria-checked'),'true')
+ assert.match(await text('video-status'),/已连接/)
+ assert.equal(await page.getAttribute('#wl-quick-toggle','aria-checked'),'true')
+ assert.match(await text('video-jobs'),/实扣 1.68/)
+ await shot('video-tasks')
+ const vCards=page.locator('.wl-video-card')
+ assert.equal(await vCards.count(),3)
+ for(const [card,title,action] of [[0,'查进度','video-refresh'],[1,'查看文件','video-open'],[2,'复制编号','video-copy']]){
+   await vCards.nth(card).getByRole('button',{name:title}).click()
+   assert.deepEqual(await last(),{action,value:vOn.tasks[card].id,scope:'video-on'})
+ }
+ await click('video-toggle')
+ await click('accept')
+ assert.deepEqual(await last(),{action:'video-disable',value:'',scope:'video-on'})
+ await send({...m4,image:imageOn,video:{...vOff,canPoll:true,tasks:vOn.tasks},choice:{source:'video-on',action:'video-disable'}})
+ assert.equal(await vCards.count(),3)
+ assert.equal(await page.getAttribute('#wl-video-toggle','aria-checked'),'false')
+ await dismiss()
+ await send({...m4,dark:true,image:imageOn,video:vOn})
+ await click('quick-video')
+ await shot('video-dark')
+ await send({...offline,video:vOn})
+ assert(await page.isDisabled('#wl-video-toggle'))
+ assert(await vCards.first().getByRole('button',{name:'查进度'}).isDisabled())
+ await send({...m4,video:null})
+ assert(await page.isHidden('#wl-quick-video'))
+ assert.equal(await vCards.count(),0)
+ console.log('Video consent, recovery controls, account scope and legacy gateway passed')
  assert(await page.isHidden('#wl-image'))
  await send({...m4,image:images})
  await openPanel('image')
@@ -1850,7 +1912,7 @@ const account={name:'Lin',email:'l•••@example.com',balance:17.8,today:1.25
  const problems=[]
  for(const [width,height] of dimensions){
    await page.setViewportSize({width,height})
-   const failed=await page.evaluate(({state,relay,fresh,report,anonymous,m3,orphan,single,m4,offline,projects,candidate,imageOn,freshImages})=>{
+   const failed=await page.evaluate(({state,relay,fresh,report,anonymous,m3,orphan,single,m4,offline,projects,candidate,imageOn,freshImages,vOn,vOff})=>{
      const $=id=>document.getElementById('wl-'+id)
      const show=data=>window.receive('state',data)
      const issues=[]
@@ -1899,6 +1961,11 @@ const account={name:'Lin',email:'l•••@example.com',balance:17.8,today:1.25
      check('compact-relay',['home-update','mascot','primary','account','quick-image','quick-toggle','details'])
      panel('groups',['tiers'])
      panel('image',['image-toggle','model-caption'],'quick-image')
+     show({...m4,image:freshImages,video:vOn})
+     check('video-home',['primary','quick-video','quick-image','details'])
+     panel('video',['video-toggle','video-title'],'quick-video')
+     show({...m4,video:vOff})
+     panel('video',['video-toggle','video-title'],'quick-video')
      show({...m4,image:freshImages,latest:'v0.5.1',account:{...m4.account,group_id:0,enabled:false},usage:{...m4.usage,canLaunch:false}})
      $('primary').click()
      check('tier-guide',['primary','details','quick-image','quick-toggle','tier-tip'])
@@ -2051,7 +2118,7 @@ const account={name:'Lin',email:'l•••@example.com',balance:17.8,today:1.25
      check('market-next',['market-prev','market-next','market-nav'])
      $('scan').click();$('open-launch').click()
      return issues
-   },{state,relay,fresh,report,anonymous,m3,orphan,single,m4,offline,projects,candidate,imageOn,freshImages})
+   },{state,relay,fresh,report,anonymous,m3,orphan,single,m4,offline,projects,candidate,imageOn,freshImages,vOn,vOff})
    if(failed.length)problems.push([width,height,failed])
    if([428,540,848].includes(width)){
      await send({...m4,image:imageOn,latest:'v0.3.4'})

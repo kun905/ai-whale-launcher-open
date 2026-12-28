@@ -8,6 +8,8 @@ namespace AIWhale {
     // Prepare under the same backup/commit as the channel. Hold the verified
     // program until the final device check and the Codex launch handoff.
     internal sealed class ImageLaunch:IDisposable {
+        internal readonly VideoLaunch Video=new VideoLaunch();
+        internal bool AnyPrepared {get{return Executable!=null || Video.Prepared;}}
         ImageMcp helper;
         Account selected;
         string session;
@@ -55,6 +57,7 @@ namespace AIWhale {
 
         internal void Select(Account current,string pairedSession){
             selected=current;
+            Video.Select(current,pairedSession);
             session=pairedSession;
         }
         // Called only for the visible AI Whale launch button. Status refresh,
@@ -87,6 +90,7 @@ namespace AIWhale {
             }
         }
         internal string Prepare(string home,string route){
+            route=Video.Prepare(home,route);
             if(!ImageAccount.Enabled(selected))return route;
             try{
                 if(ImageAccount.Legacy(selected))throw new Notice(ImageAccount.UpgradeNotice+"本次仅启用对话。");
@@ -118,6 +122,10 @@ namespace AIWhale {
                 throw new Notice("Codex 配置已变化，请刷新后重新启动。");
         }
         internal void Activate(string home,Account current,Action guard=null){
+            ActivateImage(home,current,guard);
+            Video.Activate(home,current,guard);
+        }
+        void ActivateImage(string home,Account current,Action guard){
             if(helper==null)return;
             // The standalone interop driver publishes without SharedConfig.
             if(ownerReceipt==null)Published(home);
@@ -143,11 +151,12 @@ namespace AIWhale {
             catch(Exception){throw new Notice("无法安全移除本次未连接的生图配置，请核对授权和 Codex 设置后重试。");}
         }
         internal void Abort(){
+            Video.Abort();
             HostReady=false;
             if(helper==null)return;
             try{helper.AbortActivation();}
             catch(Exception){Warning="本机生图助手启动失败，无法核实授权是否已撤销。请在首页关闭生图。";}
         }
-        public void Dispose(){if(helper!=null)helper.Dispose();}
+        public void Dispose(){Video.Dispose();if(helper!=null)helper.Dispose();}
     }
 }

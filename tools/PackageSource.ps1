@@ -67,6 +67,10 @@ foreach($required in 'src/Build.cs','native/Cargo.lock','native/Cargo.toml','nat
                      'src/LocaleChild.cs','src/OfflineChinese.cs','resources/offline-zh.js','tests/OfflineChinese.cjs',
                      'tests/OfflineChineseTests.cs','tests/OfflinePreferenceTests.cs',
                      'src/CodexUpdates.cs','tests/CodexUpdateTests.cs','tests/ui.cjs',
+                     'src/VideoApi.cs','src/VideoJobs.cs','src/VideoMcp.cs','src/VideoDownload.cs',
+                     'src/VideoGrant.cs','src/VideoConsent.cs','src/VideoRegistration.cs','src/VideoActions.cs',
+                     'tests/VideoTests.cs','tests/video/OfflineWorker.cs','tests/video/codex_interop.py',
+                     'tests/video/go_transport.py','tests/video/transport_test.go','docs/v0.7.0-beta.1-video.md',
                      'native/src/backup.rs','native/src/image_mcp/local_host.rs',
                      'tests/Suite.cs','resources/update-public.xml','tools/Sign.ps1','tools/PackageSource.ps1','packaging/installer.nsi'){
     if($sources -cnotcontains $required){throw "Missing required source: $required"}

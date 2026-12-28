@@ -108,6 +108,7 @@ namespace AIWhale {
                             if(!acquired)return 3;
                             try{
                                 var folder=InstalledUpdate.RemovalDirectory(args[1]);
+                                VideoRegistration.Uninstall(SwitchProcesses.RequireIdle,folder);
                                 ImageRegistration.Uninstall(SwitchProcesses.RequireIdle,folder);
                                 return 0;
                             }finally{main.ReleaseMutex();}

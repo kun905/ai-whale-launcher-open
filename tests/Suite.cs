@@ -518,6 +518,11 @@ namespace AIWhale {
                 HistorySources.DefaultRoots=()=>new string[0];
                 Directory.CreateDirectory(IO.Root);
                 Environment.SetEnvironmentVariable("CODEX_HOME",IO.Data("fake-home"));
+                if(args.Length>=1 && args[0]=="video-consent"){
+                    VideoConsentChecks(args.Length>1?args[1]:null);
+                    Console.WriteLine(total+" confirmation checks passed.");
+                    return 0;
+                }
                 if(args.Length==1 && args[0]=="offline-slow"){
                     LocaleProtocol("late");
                     Console.WriteLine(total+" delayed translation checks passed.");
@@ -544,7 +549,7 @@ namespace AIWhale {
                 Test(Preferences.Load().dark,"saved dark theme survives reload");
                 Config();Versions();Isolation();BrowserLogin();SetupAndSignIn();AccountDetails();
                 CodexUpdateChecks();
-                ImageMcpConfigChecks();ImageMcpChecks();ImageAccountChecks();ImageRegistrationChecks();
+                ImageMcpConfigChecks();ImageMcpChecks();ImageAccountChecks();ImageRegistrationChecks();VideoChecks();
                 HistoryBasics();
                 if(args.Length>0 && args[0]=="export"){ReportTests();ExportTests();ExportWindowTests();}
                 if(args.Length>0 && args[0]=="preview")PreviewTests();

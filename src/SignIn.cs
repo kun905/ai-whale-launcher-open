@@ -221,6 +221,7 @@ namespace AIWhale {
                             return;
                         }
                         if(hasSession || previous!=SessionStamp())throw ChangedSession();
+                        VideoGrant.Disarm();
                         ImageMcp.Disarm();
                         IO.SaveSession(result.session);
                         usage.Reset(SessionStamp());

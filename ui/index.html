@@ -127,6 +127,7 @@
               <button id="wl-quick-add" type="button"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>添加账号</button>
               <button id="wl-quick-image" type="button" aria-haspopup="dialog"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM3 17l5-5 4 4 4-5 5 5M15.5 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg>AI 生图<svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
               <button id="wl-quick-toggle" type="button" class="wl-toggle" aria-label="AI 生图" role="switch" aria-checked="false"><span></span></button>
+              <button id="wl-quick-video" type="button" aria-haspopup="dialog" hidden><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3z"/></svg>AI 视频<span aria-hidden="true"></span></button>
             </div>
             <div id="wl-message" role="status" aria-live="polite"></div>
           </div>
@@ -312,6 +313,23 @@
             <div class="wl-help">生图和对话共用余额。已发出的请求可能产生费用，网络中断时请先核对用量。</div>
           </div>
         </section>
+        <section data-pane="video" hidden>
+          <button type="button" id="wl-video-toggle" class="wl-item wl-toggle" role="switch" aria-checked="false" aria-labelledby="wl-video-title" aria-describedby="wl-video-status">
+            <span class="wl-copy"><b id="wl-video-title">在 Codex 中生成视频</b><small id="wl-video-status"></small></span><span></span>
+          </button>
+          <button type="button" class="wl-text" id="wl-video-reconnect" hidden>确认连接这台电脑</button>
+          <details id="wl-video-guide">
+            <summary>如何用 Seedance 生成视频</summary>
+            <p>开启后，从 AI Whale 启动 Codex。可以先让 GPT 写分镜或询价，再生成一条 4–15 秒的视频。</p>
+            <blockquote>用 Seedance 2.0 Mini 做一段 4 秒、横屏、无声的海上日出，镜头从浪花慢慢推向远处的帆船。先告诉我预计冻结多少余额。</blockquote>
+            <p id="wl-video-models"></p>
+            <p>提交前会弹窗确认，预估金额只用于冻结，最终按实际用量结算。暂时仅支持文字提示词。</p>
+          </details>
+          <div class="wl-video-head"><h3>本机任务</h3><small id="wl-video-count"></small></div>
+          <div id="wl-video-jobs" aria-label="视频任务列表"></div>
+          <div id="wl-video-empty" class="wl-video-empty"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3z"/></svg><b>还没有视频任务</b><small>在 Codex 中提交后，可在这里查进度。</small></div>
+          <p class="wl-help" id="wl-video-help">启动器会在后台自动查询。成片优先保存到当前项目的 videos 文件夹，目录不可用时存到「视频 / AI Whale」。链接最长保留 24 小时，请及时下载。</p>
+        </section>
         <section data-pane="official" hidden>
             <section class="wl-accounts cx-section" id="wl-accounts" aria-labelledby="wl-account-label" hidden>
               <div class="wl-account-tools cx-section-head">
@@ -342,6 +360,7 @@
             <section id="wl-pricing">
               <button id="wl-wallet-group" type="button" class="wl-item"><span id="wl-wallet-icon"></span>文本分组<small id="wl-wallet-level"></small><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               <button id="wl-wallet-image" type="button" class="wl-item"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM3 17l5-5 4 4 4-5 5 5M15.5 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg>AI 生图<small id="wl-wallet-model"></small><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+              <button id="wl-wallet-video" type="button" class="wl-item" hidden><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3z"/></svg>AI 视频<small id="wl-wallet-video-state"></small><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               <div class="wl-spread wl-devices">
                 <button class="wl-text" id="wl-limits" title="在网站查看和设置本机密钥限额">设备限额 ↗</button>
                 <button type="button" class="wl-text" id="wl-copy-device" aria-label="复制本机设备号" title="复制本次授权的数字设备号，不含配对码或密钥" hidden>

@@ -150,7 +150,8 @@ namespace AIWhale {
             internal int failure,changes,requests;
             internal int imageWrites,unexpected,revocations;
             internal bool expectLogout,allowAccess;
-            internal bool offerImages,imageEnabled;
+            internal bool offerImages,imageEnabled,offerVideo,videoEnabled;
+            internal int videoWrites;
             internal string imageMode="local";
             internal bool ignore,offline,priceChange,loseReply;
             internal readonly ManualResetEvent held=new ManualResetEvent(false),release=new ManualResetEvent(false);
@@ -166,6 +167,7 @@ namespace AIWhale {
                 if(failure!=0)throw new Notice("fixture rejection",failure);
                 var data=Receipt(tier);
                 if(priceChange)data.groups[0].rate=.99m;
+                if(offerVideo)data.video=VideoUser(videoEnabled).video;
                 if(offerImages)data.image=new ImageCapabilities{
                     available=true,enabled=imageEnabled,can_submit=imageEnabled,can_poll=false,
                     group_id=14,group_name="测试图片组",mode=imageMode,billing="balance",
@@ -173,6 +175,10 @@ namespace AIWhale {
                     operations=new[]{"generate_image","edit_image","get_image_task"}
                 };
                 return data;
+            }
+            internal override void SetVideo(string session,bool enabled){
+                Interlocked.Increment(ref videoWrites);
+                videoEnabled=enabled;
             }
             internal override void SetImage(string session,bool enabled){
                 Interlocked.Increment(ref imageWrites);
@@ -314,6 +320,37 @@ namespace AIWhale {
                         IO.HashFile(IO.SessionFile)==originalSession && api.unexpected==0 && api.changes==0 &&
                         current.CanLaunch && current.Data.group_id==6 && configStamp()==originalConfig,
                         "disable clears only images and leaves chat credentials, tier and Codex config untouched");
+                    api.offerVideo=true;
+                    await click("refresh");
+                    const string videoReady=ready+" && !document.querySelector('#wl-quick-video').hidden && !document.querySelector('#wl-video-toggle').disabled";
+                    await WaitForControl(web,videoReady);
+                    await click("quick-video");
+                    await click("video-toggle");
+                    await WaitForControl(web,dialog+" && document.querySelector('#wl-detail').textContent.includes('冻结')");
+                    await click("stay");
+                    await WaitForControl(web,"!"+dialog);
+                    Test(api.videoWrites==0 && !File.Exists(VideoGrant.Choice) &&
+                         Denied(()=>host.UsageCheckForTest(new Request{action="video-enable",scope="old"})),
+                        "video consent cancellation and stale scope leave device unchanged");
+                    await click("video-toggle");
+                    await WaitForControl(web,dialog);
+                    await click("accept");
+                    await WaitForControl(web,dialog+" && !!document.querySelector('#wl-dialog[data-restart]')");
+                    await click("stay");
+                    await WaitForControl(web,videoReady+" && document.querySelector('#wl-video-toggle').getAttribute('aria-checked')==='true'");
+                    Test(api.videoWrites==1 && VideoRegistration.Preference(current.Data,IO.ReadSession(),home)!=null &&
+                        api.imageWrites==2 && closed==1 && configStamp()==originalConfig &&
+                        IO.HashFile(IO.SessionFile)==originalSession && api.unexpected==0 && api.changes==0,
+                        "native bridge persists explicit video consent without altering chat, image or Codex before restart");
+                    await click("video-toggle");
+                    await WaitForControl(web,dialog);
+                    await click("accept");
+                    await WaitForControl(web,videoReady+" && document.querySelector('#wl-video-toggle').getAttribute('aria-checked')==='false'");
+                    Test(api.videoWrites==2 && !api.videoEnabled && !VideoPolicy.Enabled(current.Data) &&
+                        api.imageWrites==2 && current.Data.group_id==6 && configStamp()==originalConfig,
+                        "video off is independent from image and tier selection");
+                    await click("sheet-close");
+                    api.offerVideo=false;
                     api.offerImages=false;
                     host.RestartProbe=null;
                     await click("refresh");
