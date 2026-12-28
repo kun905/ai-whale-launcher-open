@@ -64,7 +64,9 @@ namespace AIWhale {
             view.Dock=DockStyle.Fill;
             Controls.Add(view);
             Shown+=Open;
-            periodic.Tick+=async (s,e)=>{if(!diagnosticOpen && !previewOpen)await Check(false);};
+            periodic.Tick+=async (s,e)=>{
+                if(!diagnosticOpen && !previewOpen)await Task.WhenAll(Check(false),CheckCodex(false));
+            };
             installWatch.Tick+=async (s,e)=>{if(Visible && !Ready && !busy && initialized && !IsDisposed && !previewOpen)await InspectChange();};
             refresh.Tick+=async (s,e)=>{if(Visible)await PollUsage(false);};
             FormClosing+=(s,e)=>{
@@ -90,7 +92,7 @@ namespace AIWhale {
                 if(pairing!=null)pairing.Cancel();
                 installWatch.Stop();refresh.Stop();periodic.Stop();
             };
-            FormClosed+=(s,e)=>{usage.Reset();CloseSignIn();installWatch.Dispose();periodic.Dispose();refresh.Dispose();};
+            FormClosed+=(s,e)=>{codexUpdates.Reset();usage.Reset();CloseSignIn();installWatch.Dispose();periodic.Dispose();refresh.Dispose();};
             Activated+=async(s,e)=>{
                 if(initialized && !diagnosticOnly && !diagnosticOpen && !previewOnly && !previewOpen && !busy && !IsDisposed){
                     await InspectChange();
@@ -163,7 +165,9 @@ namespace AIWhale {
                 version=Ready?desktop.Version:null,portable=Updates.IsPortable,latest,updateLabel,checking,launcherUpdate,probing,probeIssue,
                 programName=Ready?Path.GetFileName(desktop.PathName):null,
                 installations=programs.View(),programChoiceRequired=programs.Required,
-                msix=installed.Version,unpacked=unpacked.Version,channel=desktop.Channel,deploymentIssue,pendingPackage=Packages.HasPending,
+                msix=CodexUpdates.Managed(installed)?installed.Version:null,unpacked=unpacked.Version,
+                channel=desktop.Channel,deploymentIssue,pendingPackage=Packages.HasPending,
+                codexUpdate=codexUpdates.View(prefs),codexManaged=CodexUpdates.Managed(desktop),codexTarget,
                 localVersion=localDesktop.Version,localName=localDesktop.PathName==null?null:Path.GetFileName(localDesktop.PathName),
                 authTitle,packageProgress,verified=Verified,
                 busy,account=showUsage?RelaySelection.View(account,usage.Ready):null,

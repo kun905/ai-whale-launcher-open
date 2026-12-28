@@ -422,7 +422,7 @@ namespace AIWhale {
                         await Probe(true,null);
                         if(checkedRecovery || prefs.mode=="relay")await ResumeAccount();
                         busy=false;owns=false;Render();
-                        await startupCheck;
+                        await Task.WhenAll(startupCheck,CheckCodex(false));
                         return;
                     case "theme":prefs.dark=!prefs.dark;prefs.Save();Render();return;
                     case "motion":
@@ -456,10 +456,14 @@ namespace AIWhale {
                     case "source":StoreApp.OpenURL(Build.Source);return;
                 }
                 if(busy || !initialized)return;
+                if(r.action=="codex-auto"){await SetCodexAuto(r.value);return;}
+                if(r.action=="codex-check"){await CheckCodex(true);return;}
+                if(r.action=="codex-later"){DeferCodex(r.value);Render();return;}
                 if(r.action=="refresh"){if(Ready)await RefreshUsage(true);return;}
                 var choices=historyChoices;
                 historyChoices=null;
                 busy=true;owns=true;Render();
+                if(r.action=="codex-update"){await UpdateCodex(r.value);return;}
                 if(r.action=="detect"){await Recheck();return;}
                 if(r.action=="locate"){await SelectDesktop(r.value);return;}
                 if(r.action=="installation-path"){ShowInstallation(r.value);return;}

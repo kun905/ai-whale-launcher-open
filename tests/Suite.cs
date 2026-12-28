@@ -274,6 +274,7 @@ namespace AIWhale {
                                 Test(status=="\"invalid\"","incomplete install is explained on setup screen");
                                 step=2;
                             }else if(status=="\"ready\""){
+                                await CodexWindowChecks(host,view.CoreWebView2);
                                 step=3;break;
                             }
                         }
@@ -542,6 +543,7 @@ namespace AIWhale {
                 initial.dark=true;initial.Save();
                 Test(Preferences.Load().dark,"saved dark theme survives reload");
                 Config();Versions();Isolation();BrowserLogin();SetupAndSignIn();AccountDetails();
+                CodexUpdateChecks();
                 ImageMcpConfigChecks();ImageMcpChecks();ImageAccountChecks();ImageRegistrationChecks();
                 HistoryBasics();
                 if(args.Length>0 && args[0]=="export"){ReportTests();ExportTests();ExportWindowTests();}

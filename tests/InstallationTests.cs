@@ -32,7 +32,28 @@ namespace AIWhale {
         static Installation FixtureCandidate(StoreApp app){
             return new Installation{App=app,Channel=app.Channel,PathName=app.PathName,Version=app.Version};
         }
+        static void ConfirmedPackageTests(){
+            const string current="26.12.9.0",target="26.12.10.0";
+            Packages.RequireUpdateTarget(current,null,target);
+            Packages.RequirePackageVersion(target,target);
+            Test(Denied(()=>Packages.RequireUpdateTarget(current,"local.msix",target)) &&
+                Denied(()=>Packages.RequireUpdateTarget(null,null,target)) &&
+                Denied(()=>Packages.RequireUpdateTarget("invalid",null,target)),
+                "confirmed update requires an existing version and the official online source");
+            foreach(var invalid in new[]{"",current,"26.12.8.0","26.12.10","26.12.65536.0","26.12.010.0"})
+                Test(Denied(()=>Packages.RequireUpdateTarget(current,null,invalid)),
+                    "confirmed update rejects malformed, unchanged or older targets");
+            foreach(var changed in new[]{null,current,"26.12.10.1","26.12.010.0"})
+                Test(Denied(()=>Packages.RequirePackageVersion(target,changed)),
+                    "confirmed version cannot drift or fall back to a full download without metadata");
+            Packages.RequireUpdateTarget(null,null,null);
+            Packages.RequireUpdateTarget(null,"local.msix",null);
+            Packages.RequirePackageVersion(null,null);
+            Test(Denied(()=>Packages.RequirePackageVersion(current,target)),
+                "first install accepts absent metadata but still rejects a changed package when available");
+        }
         static void InstallationTests(){
+            ConfirmedPackageTests();
             var root=FolderIn(SourceFolder(),"程序 安装 🐳");
             var broken=FixtureInstallation(root,"26.12.03","26.12.3");
             var first=FixtureInstallation(root,"26.12.02","26.12.71434");

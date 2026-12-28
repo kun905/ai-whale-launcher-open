@@ -55,10 +55,15 @@ namespace AIWhale {
         void ApplyPrograms(ProgramChoices choices){
             programs=choices;
             installed=choices.ProgramFor("msix");
+            if(!CodexUpdates.Managed(installed)){
+                var stable=CodexUpdates.FindUpdated(choices,"msix",null);
+                installed=stable==null?new StoreApp():stable.App;
+            }
             unpacked=choices.ProgramFor("portable");
             localDesktop=choices.ProgramFor("local");
             desktop=choices.Active==null?new StoreApp():choices.Active.App;
             visibleStamp=choices.Active==null?"":choices.Active.ValidatedStamp;
+            codexUpdates.Bind(programs,installed,unpacked);
             probeIssue=choices.Issue;
             ResetOfficial();
             historyChoices=null;
@@ -113,7 +118,7 @@ namespace AIWhale {
             }
             await ChooseInstallation(selected);
         }
-        async Task<bool> Probe(bool force,string choice){
+        async Task<bool> Probe(bool force,string choice,string expectedVersion=null,bool managedOnly=false){
             if(force){probing=true;probeIssue="";Render();}
             try{
                 string preferred=prefs.channel,path=prefs.PreferredProgram,favorite=prefs.desktopPath;
@@ -125,9 +130,11 @@ namespace AIWhale {
                 if(!force && lastScan==choices.Stamp)return false;
                 lastScan=choices.Stamp;
                 if(choice!=null){
-                    var selected=choices.ForChannel(choice);
+                    var selected=!managedOnly?choices.ForChannel(choice):
+                        CodexUpdates.FindUpdated(choices,choice,expectedVersion);
                     if(selected==null){
                         ApplyPrograms(choices);
+                        if(expectedVersion!=null)throw new Notice("尚未检测到已确认的 Codex 新版。请重新检测并核对启动版本。");
                         throw new Notice("尚未检测到可用的这个版本，请核对程序列表。");
                     }
                     choices.Choose(selected,prefs);
@@ -144,11 +151,15 @@ namespace AIWhale {
             if(Ready){Send("installed",desktop.Channel);await ResumeAccount();Tip("已确认 Codex 可用。");}
             else if(probeIssue=="")Tip("可选择已有的 Codex 程序或文件夹，也可重新安装。");
         }
-        async Task InstallDesktop(string route){
+        async Task InstallDesktop(string route,string expectedVersion=null,Packages.Remote confirmed=null){
             if(route!="msix" && route!="portable" && route!="store" && route!="local-msix" && route!="local-portable" && route!="system" && route!="retry")return;
             bool portable=route.EndsWith("portable",StringComparison.Ordinal);
             var current=portable?unpacked:installed;
             if(!portable && current.PackageName!="OpenAI.Codex")current=new StoreApp();
+            if((route=="msix" || route=="portable") && current.Version!=null && expectedVersion==null){
+                await CheckCodex(true);
+                return;
+            }
             string local=null;
             if(route.StartsWith("local-",StringComparison.Ordinal)){
                 using(var picker=new OpenFileDialog{Title="选择官方 x64 MSIX 安装包",Filter="Windows 应用包 (*.msix)|*.msix",CheckFileExists=true,Multiselect=false,RestoreDirectory=true}){
@@ -156,10 +167,12 @@ namespace AIWhale {
                     local=picker.FileName;
                 }
             }
+            codexUpdates.Reset();
             using(var cancel=new CancellationTokenSource()){
                 packageTask=cancel;deploymentIssue=null;
                 probeIssue="";
                 bool installing=true;
+                Notice registrationError=null;
                 var progress=new Progress<PackageStep>(v=>{
                     if(installing && packageTask==cancel && !IsDisposed){
                         packageProgress=v;
@@ -178,7 +191,7 @@ namespace AIWhale {
                     }
                     if(route=="retry")message=await Task.Run(()=>Packages.ContinueDeployment(Packages.PendingVersion(),cancel.Token,progress));
                     else if(route=="store")message=await Task.Run(()=>StoreApp.InstallOrUpdate(current.Version!=null));
-                    else message=await Task.Run(()=>Packages.Install(portable,current.Version,local,cancel.Token,progress));
+                    else message=await Task.Run(()=>Packages.Install(portable,current.Version,local,cancel.Token,progress,expectedVersion,confirmed));
                     installing=false;
                     packageProgress=new PackageStep("check","正在确认桌面端和命令行程序可用",false);
                     Render();
@@ -186,20 +199,30 @@ namespace AIWhale {
                         Tip(message);
                         return;
                     }
-                    await Probe(true,portable?"portable":"msix");
+                    await Probe(true,portable?"portable":"msix",expectedVersion,true);
                     Send("installed",desktop.Channel);
-                    Tip(message);
                     await ResumeAccount();
+                    if(expectedVersion!=null)Send("codex-updated",desktop.Version);
+                    else Tip(message);
+                }catch(OperationCanceledException){
+                    if(!cancel.IsCancellationRequested)throw;
+                    Tip(expectedVersion==null?"已取消安装 Codex。":"已取消更新，原有 Codex 版本仍可使用。");
                 }catch(Notice e){
-                    if(!portable && route!="store" && Packages.HasPending){
-                        deploymentIssue=e.Message;
-                        Send("install-error",e.Message);
-                    }else throw;
+                    if(portable || route=="store" || !Packages.HasPending)throw;
+                    registrationError=e;
                 }finally{
                     installing=false;
                     packageTask=null;packageProgress=null;Render();
                 }
+                if(registrationError!=null){
+                    if(expectedVersion!=null && !await Task.Run(()=>MatchesPending(expectedVersion)))throw registrationError;
+                    deploymentIssue=registrationError.Message;
+                    Send("install-error",deploymentIssue);
+                }
             }
+        }
+        static bool MatchesPending(string version){
+            try{return Packages.PendingVersion()==version;}catch{return false;}
         }
     }
 }

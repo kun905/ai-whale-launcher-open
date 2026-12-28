@@ -23,7 +23,7 @@ const child = (parent,tag,cls='',text='')=>{
   return n
 }
 let state,manage=false,toastTimer,showInstaller=false,channel='msix',previousFilter=''
-let accountPage=0,showDownloads=false
+let accountPage=0,showDownloads=false,updatedCodex=''
 let markets=null,marketOffset=0,marketPending=false
 const money = n=>!Number.isFinite(n)?'—':n>0&&n<.01?'<$0.01':'$'+n.toFixed(2)
 function tip(message){
@@ -43,15 +43,16 @@ function confirmAction(title,text,action,fn,needsFreshUsage=false){
 }
 function dismissConfirmation(accepted=false){
   const restart=$('dialog').dataset.restart
+  label('stay','取消')
   if(restart){
     delete $('dialog').dataset.restart
-    label('stay','取消')
     if(accepted!==true)post('restart-later',restart)
   }
   if($('dialog').open)$('dialog').close()
   delete $('dialog').dataset.market
   delete $('dialog').dataset.image
   delete $('dialog').dataset.offline
+  delete $('dialog').dataset.codex
   imageConsent=null;languageConsent=null
   bind('accept',null)
   label('question','');label('detail','')
@@ -155,6 +156,7 @@ bind('preferences',()=>showSheet('settings'))
 bind('pref-dark',()=>post('theme'))
 bind('pref-motion',()=>post('motion',state.reduceMotion?'on':'off'))
 bind('pref-updates',()=>post('updates',state.manualUpdates?'on':'off'))
+bind('pref-codex',()=>post('codex-auto',state.codexUpdate?.enabled===false?'on':'off'))
 bind('version-link',()=>showSheet('version','settings'))
 bind('version-action',()=>{
   if(state.latest){endSheet();startUpdate()}
@@ -195,6 +197,8 @@ function drawPreferences(s){
   $('pref-motion').querySelector('small').textContent=systemMotion.matches?'系统已开启减少动态效果':'打开启动器时播放鲸鱼变身。'
   for(const [id,on] of [['dark',s.dark],['motion',!quiet],['updates',!s.manualUpdates]])
     $('pref-'+id).setAttribute('aria-checked',String(!!on))
+  $('pref-codex').setAttribute('aria-checked',String(s.codexUpdate?.enabled!==false))
+  $('pref-codex').disabled=!!s.busy
   label('version-state',s.latest?$('update-label').textContent:s.updateLabel)
   label('version-action',s.latest?'更新并重启':s.checking?'正在检查…':'检查更新')
   $('version-action').disabled=!!s.checking||!!s.busy
@@ -206,6 +210,47 @@ function installer(open=true){
   draw()
 }
 const programSource=channel=>({msix:'MSIX',portable:'便携版',local:'本机'})[channel]||'Codex'
+function codexOffer(s,target){
+  const update=s.codexUpdate
+  return update?.latest&&!update.failed&&['msix','portable'].includes(target)?update[target]:null
+}
+function codexStatus(s,target){
+  const update=s.codexUpdate
+  if(update?.checking)return '正在检查 Codex 官方版本…'
+  if(update?.failed)return '暂时无法查询官方版本，请检查网络后重试'
+  if(codexOffer(s,target))return '可更新至 '+update.latest
+  if(update?.latest)return '无需更新 · 官方版本 '+update.latest
+  return '检查版本不会下载安装包'
+}
+function drawCodex(s){
+  const update=s.codexUpdate,id=codexOffer(s,s.channel)
+  const managed=s.codexManaged!==false&&s.channel!=='local'
+  const show=managed&&s.version&&id&&update.enabled&&!update.deferred&&!s.programChoiceRequired&&!s.launcherUpdate&&updatePanel.hidden
+  hide('codex-notice',!show)
+  if(show){
+    const versions=s.version+' → '+update.latest
+    if($('codex-versions').textContent!==versions)label('codex-versions',versions)
+    $('codex-notice').title=programSource(s.channel)+' · '+versions
+  }
+  hide('codex-check',!managed||!s.version)
+  label('codex-check',update?.checking?'正在检查…':id?'更新 Codex':'检查 Codex 更新')
+  for(const key of ['codex-check','codex-apply','codex-later'])$(key).disabled=!!(s.busy||update?.checking)
+  if(managed&&s.version&&(update?.checking||update?.latest||update?.failed)){
+    label('version',programSource(s.channel)+' '+s.version+' · '+codexStatus(s,s.channel))
+  }
+}
+function requestCodex(target){
+  if(state.busy||state.codexUpdate?.checking)return
+  const id=codexOffer(state,target)
+  if(id)post('codex-update',id)
+  else post('codex-check')
+}
+bind('codex-check',()=>requestCodex(state.channel))
+bind('codex-apply',()=>requestCodex(state.channel))
+bind('codex-later',()=>{
+  const id=codexOffer(state,state.channel)
+  if(id)post('codex-later',id)
+})
 const programs=s=>Array.isArray(s.installations)?s.installations:[]
 const activeProgram=s=>!s.programChoiceRequired&&programs(s).find(item=>item.active&&!item.issue)
 function drawPrograms(items,showList){
@@ -263,22 +308,25 @@ bind('program',()=>{
 })
 function showProgress(step){
   const phases={
+    close:['正在等待 Codex 退出',0],
     prepare:['准备安装 Codex',0],download:['正在下载 Codex',0],
     verify:['正在验证安装包',1],extract:['正在解压便携版',2],
     install:['正在安装 Codex',2],check:['正在检测 Codex',3]
   }
   const [title,index]=phases[step.phase]||phases.check
-  label('install-title',title)
-  label('install-intro',step.phase==='download'?'来自 OpenAI 的 Windows x64 官方安装包':'完成检测后将自动进入启动器')
+  const target=state.codexTarget
+  label('install-title',target&&step.phase==='prepare'?'准备更新 Codex':title)
+  label('install-intro',target?'更新至 '+target+' · '+(step.phase==='close'?'不会强制关闭程序':'保留本机对话和项目'):
+    step.phase==='download'?'来自 OpenAI 的 Windows x64 官方安装包':'完成检测后将自动进入启动器')
   label('progress-text',step.detail)
   const percent=Number.isFinite(step.percent)?Math.min(100,Math.max(0,step.percent)):null
   label('progress-number',percent===null?'':percent+'%')
   if(percent===null)$('meter').removeAttribute('value')
   else $('meter').value=percent
-  hide('steps',!state.packageProgress)
+  hide('steps',!state.packageProgress||step.phase==='close')
   Array.from($('steps').children).forEach((el,i)=>{el.dataset.status=i===index?'current':i<index?'done':'next'})
   hide('stop-download',!step.cancellable)
-  label('stop-download',step.phase==='download'?'取消下载':'取消安装')
+  label('stop-download',step.phase==='download'?'取消下载':target?'取消更新':'取消安装')
 }
 function drawPackages(){
   const first=!state.version||!!state.programChoiceRequired,progress=state.packageProgress,working=!!progress||state.probing
@@ -312,7 +360,7 @@ function drawPackages(){
     label('install-intro',issue||'查看程序位置和数据目录，选择下次启动使用的版本。')
   }else if(first&&!items.length){
     label('install-title',issue?'需要检查 Codex':'连接或安装 Codex')
-    label('install-intro',issue||'可以使用已有程序，也可以在下方安装新版本。')
+    label('install-intro',issue||(channel==='msix'?'首次使用推荐 MSIX 版，安装后即可选择账号。':'便携版会解压到本机，安装后即可选择账号。'))
   }else{
     label('install-title','安装与更新')
     label('install-intro','选择要安装或更新的版本')
@@ -328,7 +376,7 @@ function drawPackages(){
     row.disabled=state.busy;pressed(row,key===channel)
     row.onclick=()=>{channel=key;drawPackages();$('pkg-'+key).focus({preventScroll:true})}
     const titleLine=child(row,'b','',title)
-    if(version && state.version && key===state.channel)child(titleLine,'span','','当前')
+    if(version && state.version && key===state.channel&&state.codexManaged!==false)child(titleLine,'span','','当前')
     else if(first && !version && key==='msix')child(titleLine,'span','','推荐')
     child(row,'small','',version?'v'+version:subtitle)
     child(row,'i')
@@ -337,13 +385,18 @@ function drawPackages(){
   const use=installed&&(channel!==state.channel||first)
   hide('use-package',!!items.length||!use)
   label('use-package',channel==='msix'?'使用 MSIX 版':'使用便携版')
-  label('start-install',installed?'检查并更新':'安装 Codex')
-  label('source',installed?'检测官方版本，更新前请退出 Codex':'OpenAI 官方来源 · Windows x64 · 约 745 MB')
+  const offer=codexOffer(state,channel)
+  label('start-install',!installed?'安装 Codex':state.codexUpdate?.checking?'正在检查…':offer?'更新 Codex':'检查 Codex 更新')
+  label('source',installed?codexStatus(state,channel):'OpenAI 官方来源 · Windows x64 · 自动校验签名')
   for(const id of ['local','store','locate','start-install','use-package','detect','close-installer'])$(id).disabled=state.busy
+  if(installed&&state.codexUpdate?.checking)$('start-install').disabled=true
 }
 bind('install',()=>installer())
 bind('close-installer',()=>installer(false))
-bind('start-install',()=>post('install',channel))
+bind('start-install',()=>{
+  if(channel==='msix'?state.msix:state.unpacked)requestCodex(channel)
+  else post('install',channel)
+})
 bind('use-package',()=>post('channel',channel))
 bind('local',()=>post('install','local-'+channel))
 function openLocate(problem=''){
@@ -912,6 +965,7 @@ function enterUpdate(){
   $('main').dataset.updating=''
   $('top').inert=$('bottom').inert=$('mascot').inert=true
   hide('home-update',true)
+  hide('codex-notice',true)
   updatePanel.hidden=false
 }
 function leaveUpdate(){
@@ -1755,6 +1809,7 @@ function draw(){
   drawHistoryProgress(s)
   drawSwitchResult(s)
   drawUpdate(s)
+  drawCodex(s)
   drawWallet(s)
   drawImage(s)
   if(!relay||!s.code)label('code','')
@@ -1787,6 +1842,20 @@ function draw(){
   $('message').title=hint
   $('primary').title=guide?'':hint
   drawHome(s)
+  if(updatedCodex&&!s.busy){
+    const version=updatedCodex
+    // ResumeAccount may still be refreshing the current AI Whale session.
+    // Only offer a launch once we know we can use the normal launch path.
+    const home=!$('launch').hidden&&!$('main').hidden&&!document.querySelector('dialog[open]')
+    if(version===s.version&&home&&relay&&s.connected&&usageState(s)==='loading')return
+    updatedCodex=''
+    if(version!==s.version)return
+    if(home&&!critical&&!guide&&!s.authTitle&&!s.programChoiceRequired&&!$('primary').disabled&&canApply(s)){
+      label('stay','稍后启动')
+      confirmAction('Codex 已更新','已确认版本 '+version+' 可用。现在用当前账号和设置启动新版吗？',
+        '启动新版',()=>$('primary').click(),relay)
+    }else tip('Codex 已更新至 '+version+'。请在首页确认账号后启动。')
+  }
 }
 bind('primary',()=>{
   if(!updatePanel.hidden)return
@@ -1803,6 +1872,22 @@ bind('primary',()=>{
 })
 bridge.addEventListener('message',e=>{
   const {type,data}=e.data
+  if(type==='codex-updated'){updatedCodex=data;return}
+  if(type==='codex-question'){
+    if($('dialog').open)dismissConfirmation()
+    hide('toast',true);hide('sheet-note',true)
+    $('dialog').dataset.restart=data.id
+    $('dialog').dataset.codex=''
+    const target=data.channel==='msix'?'MSIX 版':'便携版'
+    const change=data.change?'更新后将改用这个版本启动。':''
+    const running=data.running?'请先保存工作，等待任务完成。确认后将请求 Codex 正常退出。若无法退出，更新会停止。':
+      '更新期间请保持 Codex 关闭。完成后可从首页启动新版。'
+    const action=data.existing?(data.running?'退出并切换':'使用新版'):(data.running?'退出并更新':'下载并更新')
+    confirmAction(data.existing?'使用已安装的 Codex 新版吗？':'更新 Codex '+target+' 吗？',
+      '当前版本　'+data.current+'\n更新版本　'+data.latest+'\n\n'+running+'\n\n'+change+'保留本机对话、项目和启动器设置。',
+      action,()=>post('restart-now',data.id))
+    return
+  }
   if(type==='restart-question'){
     if($('dialog').open)dismissConfirmation()
     hide('toast',true);hide('sheet-note',true)

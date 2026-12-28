@@ -30,7 +30,7 @@ namespace AIWhale {
                 question.Answer.TrySetResult(now);
             return question!=null || now || later;
         }
-        async Task<bool> AskRestart(string reason,Request saved){
+        async Task<bool> AskRestart(string reason,Request saved,CodexOffer update=null,bool running=false,bool change=false){
             var question=new RestartQuestion();
             restartQuestion=question;
             FormClosedEventHandler closed=(s,e)=>question.Answer.TrySetResult(false);
@@ -39,7 +39,10 @@ namespace AIWhale {
                 // Publish the saved choice first. The UI invalidates dialogs
                 // belonging to the previous account or device on a state change.
                 RenderState(saved);
-                Send("restart-question",new {id=question.Id,reason});
+                if(update==null)Send("restart-question",new {id=question.Id,reason});
+                else Send("codex-question",new {id=question.Id,channel=update.App.Channel,
+                    current=update.Current,latest=update.Latest,running,change,
+                    existing=CodexUpdates.FindUpdated(programs,update.App.Channel,update.Latest)!=null});
                 return await question.Answer.Task;
             }finally{
                 FormClosed-=closed;

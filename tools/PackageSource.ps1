@@ -66,6 +66,7 @@ foreach($dir in 'docs','licenses','native','packaging','resources','src','tests'
 foreach($required in 'src/Build.cs','native/Cargo.lock','native/Cargo.toml','native/src/main.rs','native/src/image_mcp/main.rs',
                      'src/LocaleChild.cs','src/OfflineChinese.cs','resources/offline-zh.js','tests/OfflineChinese.cjs',
                      'tests/OfflineChineseTests.cs','tests/OfflinePreferenceTests.cs',
+                     'src/CodexUpdates.cs','tests/CodexUpdateTests.cs','tests/ui.cjs',
                      'native/src/backup.rs','native/src/image_mcp/local_host.rs',
                      'tests/Suite.cs','resources/update-public.xml','tools/Sign.ps1','tools/PackageSource.ps1','packaging/installer.nsi'){
     if($sources -cnotcontains $required){throw "Missing required source: $required"}

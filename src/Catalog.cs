@@ -37,7 +37,7 @@ namespace AIWhale {
                 return Numeric((string)node.Attribute("Version")).ToString();
             }
         }
-        sealed class Remote {
+        internal sealed class Remote {
             internal long Length;
             internal string Tag,Version;
         }
@@ -65,7 +65,7 @@ namespace AIWhale {
         }
         // Inspect the small manifest in the tail of the MSIX. Metadata is only
         // a download hint. Never install until the complete signature verifies.
-        static Remote Latest(CancellationToken cancel){
+        internal static Remote Latest(CancellationToken cancel){
             var head=Request();head.Method="HEAD";
             var remote=new Remote();
             using(cancel.Register(head.Abort))

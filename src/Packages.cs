@@ -222,24 +222,47 @@ namespace AIWhale {
                 }
             }catch{}
         }
-        internal static string Install(bool portable,string current,string local,CancellationToken cancel,IProgress<PackageStep> progress) {
+        // An update consent applies to one newer official release. It cannot
+        // authorize a local file or the first-install whole-package fallback.
+        internal static void RequireUpdateTarget(string current,string local,string expectedVersion){
+            if(expectedVersion==null)return;
+            if(local==null && current!=null){
+                try{
+                    var target=Numeric(expectedVersion);
+                    if(target.ToString()==expectedVersion && target>Numeric(current))return;
+                }catch(Notice){}
+            }
+            throw new Notice("无法确认本次 Codex 更新的目标版本，请重新检查。");
+        }
+        internal static void RequirePackageVersion(string expected,string actual){
+            if(expected==null)return;
+            if(actual==null)throw new Notice("暂时无法核对 Codex 官方版本，请稍后重新检查。");
+            if(actual!=expected)throw new Notice("Codex 安装包版本已变化，请重新检查更新。");
+        }
+        internal static string Install(bool portable,string current,string local,CancellationToken cancel,IProgress<PackageStep> progress,
+            string expectedVersion=null,Remote confirmed=null) {
+            RequireUpdateTarget(current,local,expectedVersion);
+            if(confirmed!=null && expectedVersion==null)throw new Notice("请重新检查 Codex 更新。");
             Provider.CheckDirectory(Root);
             Directory.CreateDirectory(Root);
             RejectLink(Root);
             var stage=Path.Combine(Root,"stage-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
             try {
-                Remote meta=null;
+                Remote meta=confirmed;
                 var file=Path.Combine(stage,"Codex.msix");
                 if(local==null){
-                    progress.Report(new PackageStep("prepare","正在查询 OpenAI 官方版本"));
-                    try {meta=Latest(cancel);}
-                    catch(Exception){cancel.ThrowIfCancellationRequested();}
+                    if(meta==null){
+                        progress.Report(new PackageStep("prepare","正在查询 OpenAI 官方版本"));
+                        try {meta=Latest(cancel);}
+                        catch(Exception){cancel.ThrowIfCancellationRequested();}
+                    }
+                    RequirePackageVersion(expectedVersion,meta==null?null:meta.Version);
                     if(current!=null && meta!=null && Numeric(current)>=Numeric(meta.Version))return "已是最新版本 "+current+"。";
                     if(!portable && HasPending && meta!=null){
                         string cached=null;
                         try{cached=PendingVersion();}catch(Exception){/* obtain a fresh signed package below */}
-                        if(cached!=null && Numeric(cached)==Numeric(meta.Version))
+                        if(cached!=null && cached==meta.Version)
                             return ContinueDeployment(cached,cancel,progress);
                     }
                     progress.Report(PackageStep.Download(0,meta==null?0:meta.Length));
@@ -264,7 +287,7 @@ namespace AIWhale {
                         var manifest=zip.GetEntry("AppxManifest.xml");
                         if(manifest==null)throw new InvalidDataException();
                         using(var xml=manifest.Open())version=Identity(Net.Read(xml,524288));
-                        if(meta!=null && meta.Version!=version)throw new Notice("下载期间版本已变化，请重新检查。");
+                        RequirePackageVersion(expectedVersion??(meta==null?null:meta.Version),version);
                         if(current!=null && Numeric(current)>=Numeric(version))return "本机已有 "+current+"，已选择现有版本。";
                         if(portable){
                             string payload=Path.Combine(stage,"payload");
@@ -276,6 +299,7 @@ namespace AIWhale {
                             progress.Report(new PackageStep("check","正在检查 OpenAI 签名和命令行程序"));
                             candidate.CheckReady();
                             cancel.ThrowIfCancellationRequested();
+                            if(expectedVersion!=null)StoreApp.RequireClosed();
                             progress.Report(new PackageStep("check","正在启用已验证的便携版",false));
                             string id=version+"-"+Guid.NewGuid().ToString("N").Substring(0,10);
                             var destination=Path.Combine(Root,id);

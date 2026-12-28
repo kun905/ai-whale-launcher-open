@@ -5,9 +5,11 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-The corresponding source archive for this version is `AI-Whale-Launcher-0.5.1-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
+The corresponding source archive for this version is `AI-Whale-Launcher-0.6.0-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
 
 AI Whale contributors added opt-in offline Chinese support in 0.5.0 beta 1. The launcher uses a private child-process pipe and its embedded resources/offline-zh.js to request the desktop application's own translations when the translation flag is unavailable. The launcher ships no Codex language packs or modified desktop binaries.
+
+In 0.6.0, AI Whale contributors added independent update checks for managed Codex desktop installations, per-version reminders, explicit download confirmation and an optional launch after verification.
 
 In 0.5.1, AI Whale contributors updated local image helper startup, authorization checks, Windows path handling and launch failure recovery. The image provider and billing protocol are unchanged.
 

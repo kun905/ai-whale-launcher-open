@@ -1364,3 +1364,50 @@ button.wl-item[aria-pressed=true],button.wl-item[aria-pressed=true]:hover{box-sh
 .wl-still #wl-update-meter::-webkit-progress-value{transition:none}
 .wl-still #wl-update-meter:indeterminate::-webkit-progress-bar{animation:none;background-position:50% 0}
 .wl-still *,.wl-still *:before,.wl-still *:after{animation:none!important;transition:none!important}
+
+/* Desktop releases have their own actions and can coexist with a launcher release. */
+#wl-home-notice:has(#wl-codex-notice:not([hidden])){
+ display:grid;gap:8px;position:absolute;top:2px;width:min(470px,96%);z-index:1
+}
+#wl-launch #wl-home-notice:has(#wl-codex-notice:not([hidden])) #wl-home-update{
+ position:relative;top:auto;width:100%
+}
+#wl-codex-notice{
+ display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:15px;
+ color:var(--ink);background:var(--layer);box-shadow:inset 0 0 0 1px var(--edge),0 3px 12px #11182708
+}
+#wl-codex-notice>.wl-glyph{
+ width:32px;height:32px;background:var(--ink);color:var(--layer);border-radius:10px;padding:5px;stroke-width:2
+}
+#wl-codex-notice .wl-release-copy{gap:2px;margin-right:auto}
+#wl-codex-notice #wl-codex-title{font-size:14px}
+#wl-codex-versions{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#wl-codex-notice button{white-space:nowrap;height:32px;font-size:13px;border-radius:18px;padding:0 9px}
+#wl-codex-later{color:var(--dim)}
+#wl-codex-later:hover{background:var(--lift);color:var(--ink)}
+#wl-codex-apply{color:var(--brand);background:var(--tint);font-weight:600;padding-inline:14px}
+#wl-codex-apply:hover{color:white;background:var(--on)}
+#wl-codex-notice button:disabled{opacity:.6}
+#wl-main #wl-launch:has(#wl-codex-notice:not([hidden])){padding-top:70px}
+#wl-main #wl-launch:has(#wl-codex-notice:not([hidden])):has(#wl-home-update:not([hidden])){padding-top:138px}
+#wl-launch:has(#wl-codex-notice:not([hidden])) #wl-mascot{width:clamp(78px,22vh,185px)}
+#wl-tools .cx-section-head:has(#wl-codex-check){display:flex;align-items:center;justify-content:space-between}
+#wl-codex-check{font-size:12px;color:var(--brand);padding:2px 0}
+#wl-dialog[data-codex] #wl-detail{font-variant-numeric:tabular-nums}
+@media(max-height:635px),(max-width:495px){
+ #wl-home-notice:has(#wl-codex-notice:not([hidden])){gap:5px;top:0}
+ #wl-codex-notice{padding:6px 9px;gap:5px;border-radius:12px}
+ #wl-codex-notice>.wl-glyph{width:24px;height:24px;padding:3px;border-radius:7px}
+ #wl-codex-notice #wl-codex-title{font-size:13px}
+ #wl-codex-notice button{padding:0 8px;font-size:12px;height:28px}
+ #wl-codex-versions{font-size:10.5px}
+}
+@media(max-height:635px){
+ #wl-main #wl-launch:has(#wl-codex-notice:not([hidden])){padding-top:53px}
+ #wl-main #wl-launch:has(#wl-codex-notice:not([hidden])):has(#wl-home-update:not([hidden])){padding-top:98px}
+ #wl-launch:has(#wl-codex-notice:not([hidden])) #wl-mascot{width:clamp(72px,18vh,112px)}
+}
+@media(max-height:470px),(max-width:445px){
+ #wl-codex-versions{display:none}
+ #wl-launch:has(#wl-codex-notice:not([hidden])):has(#wl-home-update:not([hidden])) #wl-mascot{width:65px}
+}
