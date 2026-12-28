@@ -10,7 +10,7 @@ use windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_GENERIC_WRITE, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_RENAME_INFO,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FileDispositionInfo, FileRenameInfo,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileDispositionInfo, FileRenameInfo,
     GetDriveTypeW, GetFileInformationByHandle, SetFileInformationByHandle,
 };
 use windows::core::PCWSTR;
@@ -54,11 +54,21 @@ fn local(path: &Path, folder: bool) -> Result<PathBuf, ()> {
     Ok(PathBuf::from(text))
 }
 
+// Only for the process executable/cwd returned by Windows. A verbatim drive
+// prefix is common after canonicalization. Validate the raw remainder before
+// Path can fold dot segments. Never relax the rules for RPC or stored paths.
+pub fn process_path(path: &Path, folder: bool) -> Result<PathBuf, ()> {
+    let text = path.to_str().ok_or(())?;
+    let drive = text.strip_prefix(r"\\?\").unwrap_or(text);
+    if drive.contains('/') { return Err(()); }
+    local(Path::new(drive), folder)
+}
+
 fn handle(file: &File) -> HANDLE {
     HANDLE(file.as_raw_handle())
 }
 
-fn check(file: &File, folder: bool) -> Result<(), ()> {
+fn inspect(file: &File, folder: bool) -> Result<BY_HANDLE_FILE_INFORMATION, ()> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(handle(file), &mut info) }.map_err(|_| ())?;
     if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
@@ -67,7 +77,11 @@ fn check(file: &File, folder: bool) -> Result<(), ()> {
     {
         return Err(());
     }
-    Ok(())
+    Ok(info)
+}
+
+fn check(file: &File, folder: bool) -> Result<(), ()> {
+    inspect(file, folder).map(|_| ())
 }
 
 // Keep ancestor handles without FILE_SHARE_DELETE through the entire operation.
@@ -121,6 +135,10 @@ pub fn read(path: &Path, max: usize) -> Result<Option<Vec<u8>>, ()> {
     let path = local(path, false)?;
     let Some(_parents) = parents(path.parent().ok_or(())?, false)? else { return Ok(None) };
     let Some(file) = existing(&path)? else { return Ok(None) };
+    read_bytes(file, max).map(Some)
+}
+
+fn read_bytes(file: File, max: usize) -> Result<Vec<u8>, ()> {
     let size = file.metadata().map_err(|_| ())?.len();
     if size > max as u64 {
         return Err(());
@@ -130,7 +148,64 @@ pub fn read(path: &Path, max: usize) -> Result<Option<Vec<u8>>, ()> {
     if bytes.len() as u64 != size {
         return Err(());
     }
-    Ok(Some(bytes))
+    Ok(bytes)
+}
+
+fn same_id(a: &BY_HANDLE_FILE_INFORMATION, b: &BY_HANDLE_FILE_INFORMATION) -> bool {
+    a.dwVolumeSerialNumber == b.dwVolumeSerialNumber
+        && (a.nFileIndexHigh != 0 || a.nFileIndexLow != 0)
+        && a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow
+}
+
+// An alternate case spelling must resolve to the very same guarded file,
+// including on systems that enable case-sensitive directories.
+pub fn helper_bytes(exe: &Path, expected: &Path) -> Result<Vec<u8>, ()> {
+    const LIMIT: usize = 8 * 1024 * 1024;
+    if exe == expected { return read(exe, LIMIT)?.ok_or(()); }
+    if !exe.as_os_str().eq_ignore_ascii_case(expected.as_os_str()) { return Err(()); }
+    let original = local(exe, false)?;
+    let target = local(expected, false)?;
+    let _source = parents(original.parent().ok_or(())?, false)?.ok_or(())?;
+    let _target = parents(target.parent().ok_or(())?, false)?.ok_or(())?;
+    let file = existing(&original)?.ok_or(())?;
+    let approved = existing(&target)?.ok_or(())?;
+    if !same_id(&inspect(&file, false)?, &inspect(&approved, false)?) { return Err(()); }
+    read_bytes(file, LIMIT)
+}
+
+// The launcher replaces grants atomically. Capture the file identity even
+// when another process denies read sharing. Close the metadata handle at
+// once: keeping it across retries can prevent revocation on Windows.
+pub struct GrantFile {
+    path: PathBuf,
+    original: BY_HANDLE_FILE_INFORMATION,
+}
+
+impl GrantFile {
+    pub fn capture(root: &Path) -> Result<Self, ()> {
+        let path = local(&root.join("image-access.dpapi"), false)?;
+        let _parents = parents(path.parent().ok_or(())?, false)?.ok_or(())?;
+        let file = OpenOptions::new().access_mode(0)
+            .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0).open(&path).map_err(|_| ())?;
+        let original = inspect(&file, false)?;
+        if original.nFileIndexHigh == 0 && original.nFileIndexLow == 0 { return Err(()); }
+        Ok(Self { path, original })
+    }
+
+    pub fn read(&self) -> Result<Vec<u8>, ()> {
+        let _parents = parents(self.path.parent().ok_or(())?, false)?.ok_or(())?;
+        let file = existing(&self.path)?.ok_or(())?;
+        let now = inspect(&file, false)?;
+        let old = &self.original;
+        if !same_id(&now, old)
+            || now.ftCreationTime != old.ftCreationTime || now.ftLastWriteTime != old.ftLastWriteTime
+            || now.nFileSizeHigh != old.nFileSizeHigh || now.nFileSizeLow != old.nFileSizeLow
+        {
+            return Err(());
+        }
+        read_bytes(file, 16 * 1024)
+    }
 }
 
 // Publish by handle, keeping the temporary file exclusively open throughout.
@@ -237,6 +312,22 @@ mod tests {
         assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
         assert!(directory(&file, true).is_err());
         assert!(read(&parent, 10).is_err());
+    }
+
+    #[test]
+    fn process_drive_prefix_does_not_enable_namespaces_or_unsafe_paths() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().to_str().unwrap();
+        let extended = PathBuf::from(format!(r"\\?\{root}"));
+        assert_eq!(process_path(&extended, true).unwrap(), temp.path());
+        assert!(local(&extended, true).is_err());
+        for path in [
+            r"\\?\UNC\localhost\share", r"\\?\GLOBALROOT\Device\HarddiskVolume1", r"\\.\C:\folder",
+            r"\\?\C:\folder\..\file", r"\\?\C:\folder\.\file", r"\\?\C:\file:stream",
+            r"\\?\C:\file.", r"\\?\C:\file ", r"\\?\C:\CON", r"\\?\C:\bad/file",
+        ] {
+            assert!(process_path(Path::new(path), true).is_err());
+        }
     }
 
     #[test]

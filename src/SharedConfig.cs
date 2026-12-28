@@ -262,6 +262,7 @@ namespace AIWhale {
                 operation.Report("verify","正在核对最终通道和恢复状态");
                 check();
                 ImageRegistration.Complete(home,imageExe);
+                if(imageExe!=null)images.Published(home);
                 if(restore){
                     if(!initial.existed && next.Length==0 && cfg.Read().Length==0)File.Delete(cfg.FileName);
                     File.Delete(FileFor(home));

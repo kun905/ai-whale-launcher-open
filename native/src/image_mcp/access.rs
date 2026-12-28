@@ -74,12 +74,29 @@ pub struct Grant {
 }
 
 fn protected(root: &Path, name: &str) -> Result<Vec<u8>, ()> {
-    let bytes = files::read(&root.join(name), 16 * 1024)?.ok_or(())?;
+    let bytes = local_read(|| files::read(&root.join(name), 16 * 1024))?.ok_or(())?;
     dpapi(&bytes, false)
 }
 
+// Retry local access only. Never wrap a request, dispatch, or job transition.
+fn local_read<T>(read: impl FnMut() -> Result<T, ()>) -> Result<T, ()> {
+    read_with_delays(&[30, 90, 180], read)
+}
+
+fn read_with_delays<T>(delays: &[u64], mut read: impl FnMut() -> Result<T, ()>) -> Result<T, ()> {
+    for &ms in delays {
+        if let Ok(data) = read() { return Ok(data); }
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    read()
+}
+
 fn read_grant(root: &Path) -> Result<Grant, ()> {
-    let grant: Grant = serde_json::from_slice(&protected(root, "image-access.dpapi")?).map_err(|_| ())?;
+    decode_grant(&protected(root, "image-access.dpapi")?)
+}
+
+fn decode_grant(bytes: &[u8]) -> Result<Grant, ()> {
+    let grant: Grant = serde_json::from_slice(bytes).map_err(|_| ())?;
     // Version 1 did not record the approved billing group. Never infer it
     // from a later status response or substitute one of the chat tiers.
     if grant.version != 2 || grant.provider != "sub2api" || grant.device_id <= 0
@@ -89,6 +106,67 @@ fn read_grant(root: &Path) -> Result<Grant, ()> {
         return Err(());
     }
     Ok(grant)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Fault { Helper, Grant, Busy, Workspace, Device }
+
+impl Fault {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Helper => "生图助手路径或版本不匹配。请完全退出 Codex，使用最新的 AI Whale 启动器重新启动。",
+            Self::Grant => "启动时没有有效的本机生图授权。请完全退出 Codex，在 AI Whale 启动器确认生图已启用后重新启动。",
+            Self::Busy => "启动时的生图授权文件被占用或已变化。请完全退出 Codex，从 AI Whale 启动器重新启动。",
+            Self::Workspace => "无法安全访问当前项目目录。请用本机普通文件夹打开项目，避免网络盘或目录链接。",
+            Self::Device => "无法核对启动时的设备授权。请在 AI Whale 启动器检查登录和生图设置后重新启动。",
+        }
+    }
+}
+
+// Capture authority at process start, before accepting any MCP messages.
+// A failed first read may recover, but only from this exact file and cwd.
+pub struct Startup {
+    root: PathBuf,
+    exe: PathBuf,
+    workspace: PathBuf,
+    grant: files::GrantFile,
+    seal: std::cell::OnceCell<String>,
+}
+
+impl Startup {
+    pub fn installed() -> Result<Self, Fault> {
+        let exe = std::env::current_exe().map_err(|_| Fault::Helper)?;
+        Self::capture(app_root().map_err(|_| Fault::Helper)?, exe)
+    }
+
+    pub(super) fn capture(root: PathBuf, exe: PathBuf) -> Result<Self, Fault> {
+        let exe = files::process_path(&exe, false).map_err(|_| Fault::Helper)?;
+        let folder = exe.ancestors().nth(2).ok_or(Fault::Helper)?;
+        if !folder.as_os_str().eq_ignore_ascii_case(root.join("ImageMcp").as_os_str()) {
+            return Err(Fault::Helper);
+        }
+        let workspace = std::env::current_dir().map_err(|_| Fault::Workspace)?;
+        let grant = files::GrantFile::capture(&root).map_err(|_| Fault::Grant)?;
+        Ok(Self { root, exe, workspace, grant, seal: std::cell::OnceCell::new() })
+    }
+
+    pub fn connect(&self) -> Result<Binding, Fault> {
+        let encrypted = local_read(|| self.grant.read()).map_err(|_| Fault::Busy)?;
+        let seal = hash(&encrypted);
+        if self.seal.get_or_init(|| seal.clone()) != &seal { return Err(Fault::Grant); }
+        let clear = dpapi(&encrypted, false).map_err(|_| Fault::Grant)?;
+        let grant = decode_grant(&clear).map_err(|_| Fault::Grant)?;
+        let expected = self.root.join("ImageMcp")
+            .join(format!("v{}-{}", super::VERSION, grant.helper_sha256))
+            .join("WhaleImageMcp.exe");
+        let bytes = local_read(|| files::helper_bytes(&self.exe, &expected)).map_err(|_| Fault::Helper)?;
+        if hash(&bytes) != grant.helper_sha256 { return Err(Fault::Helper); }
+        if std::env::current_dir().map_err(|_| Fault::Workspace)? != self.workspace {
+            return Err(Fault::Workspace);
+        }
+        let workspace = files::process_path(&self.workspace, true).map_err(|_| Fault::Workspace)?;
+        Binding::scoped(self.root.clone(), grant, workspace)
+    }
 }
 
 pub struct Binding {
@@ -102,44 +180,44 @@ pub struct Binding {
 
 impl Binding {
     pub fn installed() -> Result<Self, ()> {
-        let exe = std::env::current_exe().map_err(|_| ())?;
-        Self::verify(app_root()?, exe)
+        let start = Startup::installed().map_err(|_| ())?;
+        // A host has no later tools/call at which to recover. Give it one
+        // more local check against the captured grant before the READY line.
+        match start.connect() {
+            Err(Fault::Busy | Fault::Device | Fault::Helper) => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                start.connect().map_err(|_| ())
+            }
+            result => result.map_err(|_| ()),
+        }
     }
 
-    pub(super) fn verify(root: PathBuf, exe: PathBuf) -> Result<Self, ()> {
-        if !exe.starts_with(root.join("ImageMcp")) {
-            return Err(());
-        }
-        let grant = read_grant(&root)?;
-        let expected = root.join("ImageMcp")
-            .join(format!("v{}-{}", super::VERSION, grant.helper_sha256))
-            .join("WhaleImageMcp.exe");
-        if exe != expected || hash(&files::read(&exe, 8 * 1024 * 1024)?.ok_or(())?) != grant.helper_sha256 {
-            return Err(());
-        }
-        Self::bind(root, grant)
+    #[cfg(test)]
+    pub(super) fn verify(root: PathBuf, exe: PathBuf) -> Result<Self, Fault> {
+        Startup::capture(root, exe)?.connect()
     }
 
-    pub(super) fn bind(root: PathBuf, grant: Grant) -> Result<Self, ()> {
-        let workspace = std::env::current_dir().map_err(|_| ())?;
+    #[cfg(test)]
+    pub(super) fn bind(root: PathBuf, grant: Grant) -> Result<Self, Fault> {
+        let workspace = std::env::current_dir().map_err(|_| Fault::Workspace)?;
         Self::scoped(root, grant, workspace)
     }
 
     // The host does not chdir across concurrent jobs. Each worker independently
     // derives the same local scope as the stdio process owning this workspace.
     pub fn for_workspace(&self, workspace: PathBuf) -> Result<Self, ()> {
-        Self::scoped(self.root.clone(), self.grant.clone(), workspace)
+        Self::scoped(self.root.clone(), self.grant.clone(), workspace).map_err(|_| ())
     }
 
-    fn scoped(root: PathBuf, grant: Grant, workspace: PathBuf) -> Result<Self, ()> {
-        let origin = std::env::current_dir().map_err(|_| ())?;
-        files::directory(&workspace, false)?;
+    fn scoped(root: PathBuf, grant: Grant, workspace: PathBuf) -> Result<Self, Fault> {
+        let origin = std::env::current_dir().map_err(|_| Fault::Workspace)?;
+        files::directory(&workspace, false).map_err(|_| Fault::Workspace)?;
         let scope = hash(&serde_json::to_vec(&(
             &grant.provider, grant.device_id, grant.group_id, &grant.session_sha256, &workspace
-        )).map_err(|_| ())?);
+        )).map_err(|_| Fault::Workspace)?);
         let folder = root.join("ImageTasks").join(&scope[..24]);
         let binding = Self { root, origin, workspace, grant, folder, scope };
-        binding.session()?;
+        binding.session().map_err(|_| Fault::Device)?;
         Ok(binding)
     }
 
@@ -164,7 +242,10 @@ impl Binding {
     // session or retain its plaintext. A worker always calls session() afresh.
     pub fn grant_stamp(&self) -> Result<(String, String), ()> {
         let stamp = |name: &str| -> Result<String, ()> {
-            let bytes = files::read(&self.root.join(name), 16 * 1024)?.ok_or(())?;
+            // The idle host can wait a little longer. Missing files and
+            // changed stamps still revoke immediately, before accepting work.
+            let bytes = read_with_delays(&[60, 180, 360, 700],
+                || files::read(&self.root.join(name), 16 * 1024))?.ok_or(())?;
             Ok(hash(&bytes))
         };
         Ok((stamp("image-access.dpapi")?, stamp("device.dpapi")?))

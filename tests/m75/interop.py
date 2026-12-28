@@ -346,6 +346,66 @@ def details(result):
     return data
 
 
+def check_stdio_reconnect(folder, port):
+    import _winapi
+    device = folder / "device"
+    helpers = list((device / "ImageMcp").glob("v*/WhaleImageMcp.exe"))
+    check(len(helpers) == 1 and helpers[0].resolve().is_relative_to(device), "Expected one local fixture helper")
+    lookup = dict(name="get_image_task", arguments=dict(task_id="job_" + "a" * 32))
+    before = stats(port)
+    exe, project = str(helpers[0]), str(folder / "project A")
+    for locked, command, cwd in (
+        ("device.dpapi", exe, project),
+        ("image-access.dpapi", exe, project),
+        (None, exe, project),
+        (None, exe, "\\\\?\\" + project),
+        (None, "\\\\?\\" + exe, project),
+        (None, exe.lower(), project),
+    ):
+        with contextlib.ExitStack() as lock:
+            if locked:
+                # Deny sharing before startup. Never read or change the test device file.
+                handle = _winapi.CreateFile(str(device / locked), _winapi.GENERIC_READ,
+                                            0, 0, _winapi.OPEN_EXISTING, 0, 0)
+                lock.callback(_winapi.CloseHandle, handle)
+            with subprocess.Popen([command, "stdio"], cwd=cwd, env=private_env(folder),
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+                def rpc(seq, method, **params):
+                    msg = dict(jsonrpc="2.0", method=method, params=params)
+                    if seq is not None:
+                        msg["id"] = seq
+                    proc.stdin.write((json.dumps(msg) + "\n").encode())
+                    proc.stdin.flush()
+                    if seq is not None:
+                        reply = json.loads(proc.stdout.readline(65536))
+                        check(reply.get("id") == seq and "result" in reply, "Unexpected stdio response")
+                        return reply["result"]
+
+                guard = threading.Timer(12, proc.kill)
+                guard.start()
+                try:
+                    rpc(1, "initialize", protocolVersion="2025-11-25", capabilities={},
+                        clientInfo=dict(name="m75_reconnect", version="1"))
+                    rpc(None, "notifications/initialized")
+                    if locked:
+                        check(details(rpc(2, "tools/call", **lookup)).get("code") == "IMAGE_NOT_CONNECTED",
+                              "Locked " + locked + " should prevent initial binding")
+                        lock.close()
+                    check(details(rpc(3, "tools/call", **lookup)).get("code") == "IMAGE_TASK_NOT_FOUND",
+                          "Same stdio did not recover" if locked else "Restarted stdio did not connect")
+                    proc.stdin.close()
+                    check(proc.wait(timeout=4) == 0, "Reconnect probe failed to exit")
+                finally:
+                    guard.cancel()
+                    if proc.poll() is None:
+                        proc.kill()
+    after = stats(port)
+    check(after == before and after["tokens"] == after["posts"] == after["submits"] == 0,
+          "Local reconnect probe contacted the gateway")
+    print("PASS both locks recovered in the same stdio, normal and alternate Windows paths reconnected without submission",
+          flush=True)
+
+
 def completed(result, folder, expected):
     info = details(result)
     check(info["status"] == "completed", "Tool did not complete: " + info.get("code", info["status"]))
@@ -420,6 +480,7 @@ def exercise(cli, folder, site, port, postgres=False):
     edited = (folder / "second.png").read_bytes()
     a, b = folder / "project A", folder / "project B"
     config = configure(folder, site, port)
+    check_stdio_reconnect(folder, port)
     if postgres:
         state = stats(port)
         check(state["linked"] and state["enabled"] and state["live"] and state["claims"] == 0,

@@ -14,8 +14,13 @@ import time
 # Reuse the offline Responses server and app-server RPC client, not the Python MCP.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m70"))
-from probe import Codex, Gateway, PROMPT, SERVER, TEST_KEY, TOOLS, check
+from probe import Codex, Gateway, PROMPT, SERVER, TEST_KEY, check
 sys.path.pop(0)
+
+# The M7.0 fixture predates newer models. stdio.py separately checks backwards
+# compatibility. The app-server must expose the exact current native catalog.
+CATALOG = Path(__file__).resolve().parents[2] / "resources/image-tools.json"
+TOOLS = {t["name"]: t["inputSchema"] for t in json.loads(CATALOG.read_text("utf-8"))["tools"]}
 
 
 class NativeClient(Codex):

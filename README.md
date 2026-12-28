@@ -1,6 +1,12 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.5.0 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.5.1 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+
+### 生图助手重新连接
+
+修复了部分 Windows 路径写法和授权文件短暂占用导致的 `IMAGE_NOT_CONNECTED`。助手只会重新核验启动时的授权，不会自动重投生图任务。启动器会等本次助手就绪，若仍无法启动，会提示本次仅启用对话。详见[重连测试记录](docs/生图助手重连-0.5.1-beta.1.md)。
+
+首次升级后，先等正在生成的图片保存，完全退出 Codex，再右键托盘鲸鱼图标选择「退出」。打开正式版，选择「AI Whale 账号」，确认「AI 生图」已开启，再点「启动 Codex」。后续可以直接重开 Codex。重启电脑或切换账号后请重新从启动器打开。
 
 ### 离线中文（实验）
 
@@ -166,7 +172,7 @@ Codex 运行时，切换官方账号或通道、更换启动版本、开启生�
 ## 从安装到第一次启动
 
 1. 使用 Windows 10 或 11 x64，安装 .NET Framework 4.8 和 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。保存任务并退出 Codex、旧启动器和其他账号切换工具。建议先完整备份重要的 Codex 数据。
-2. **安装版**可选独立空目录，升级沿用已登记的正式版安装位置。使用过测试版的用户请从正式版快捷方式启动。**便携版**请完整解压到新目录，运行 `AIWhaleLauncher.exe`。便携包不包含登录状态。两种包使用相同的本机设置。
+2. **安装版**升级沿用正式版安装位置，安装后请从正式版快捷方式启动。**便携版**请完整解压到新目录，运行 `AIWhaleLauncher.exe`。便携包不包含登录状态。两种包使用相同的本机设置。
 3. 电脑已装 Codex 且未能自动识别时，点「选择程序或文件夹」，选择 `ChatGPT.exe`、`Codex.exe`、安装目录、`app` 或 `resources` 文件夹。**程序目录决定运行哪个版本，数据目录决定显示哪些记录。** 只有安装新版本才需要 MSIX 文件。
 4. 没有可用的 Codex 时，先选 MSIX 或便携版，再点「安装 Codex」。也可选「从 MSIX 包安装」或 Microsoft Store。检测通过后进入首页。以后可在「本机工具 → 安装与版本」更换版本。
 5. 选择账号，点「启动 Codex」。只想切换而暂时不启动时，可点「对话与项目 → 管理记录 → 立即切换」。首次处理大目录可能较慢，请等操作结束。取消会停止后续操作，已经生效的变更可能保留。遇到报错请先检查「对话与项目」显示的当前通道。
@@ -229,7 +235,7 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.5.0-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
+使用本次构建配套的 `AI-Whale-Launcher-0.5.1-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 

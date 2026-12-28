@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! MCP queues a single-use local worker. Only the worker sends image bytes.
 //! Task lookups read the local journal without contacting the gateway.
-use super::access::{Binding, hash};
+use super::access::{Binding, Fault, Startup, hash};
 use super::jobs::{Image, Job, Phase, Store};
 use super::tools::{Disconnected, ImageBackend};
 use super::transport::{Response, Transport, WinHttp};
@@ -38,14 +38,43 @@ struct Capabilities {
     operations: Vec<String>,
 }
 
+enum Connection {
+    Pending(Startup),
+    Ready(Binding),
+    Blocked(Fault),
+}
+
+impl Connection {
+    fn start(startup: Result<Startup, Fault>) -> Self {
+        match startup {
+            Err(reason) => Self::Blocked(reason),
+            Ok(start) => match start.connect() {
+                Ok(binding) => Self::Ready(binding),
+                Err(_) => Self::Pending(start),
+            },
+        }
+    }
+
+    fn resolve(&mut self) -> Result<&Binding, Fault> {
+        if let Self::Pending(start) = self {
+            *self = Self::Ready(start.connect()?);
+        }
+        match self {
+            Self::Ready(binding) => Ok(binding),
+            Self::Blocked(reason) => Err(*reason),
+            Self::Pending(_) => unreachable!(),
+        }
+    }
+}
+
 pub struct Backend<T> {
-    binding: Option<Binding>,
+    binding: Connection,
     network: T,
 }
 
 impl Backend<WinHttp> {
     pub fn installed() -> Self {
-        Self { binding: Binding::installed().ok(), network: WinHttp }
+        Self { binding: Connection::start(Startup::installed()), network: WinHttp }
     }
 }
 
@@ -393,8 +422,9 @@ fn run(binding: &Binding, net: &mut (impl Transport + Dispatch), name: &str, arg
 
 impl<T: Transport + Dispatch> ImageBackend for Backend<T> {
     fn invoke(&mut self, name: &str, args: &Map<String, Value>) -> Value {
-        let Some(binding) = self.binding.as_ref() else {
-            return Disconnected.invoke(name, args);
+        let binding = match self.binding.resolve() {
+            Ok(binding) => binding,
+            Err(reason) => return Disconnected(reason.message()).invoke(name, args),
         };
         run(binding, &mut self.network, name, args).unwrap_or_else(|err|
             problem(err, args.get("task_id").and_then(Value::as_str)))

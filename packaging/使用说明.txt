@@ -1,4 +1,10 @@
-AI Whale 启动器 · v0.5.0 · Windows x64 正式版
+AI Whale 启动器 · v0.5.1 · Windows x64 正式版
+
+生图助手重新连接
+
+1. 先等图片保存完毕，完全退出 Codex，再右键托盘鲸鱼图标选择「退出」。打开正式版，在「AI Whale 账号」确认「AI 生图」已开启，再点「启动 Codex」。
+2. 本次修复了部分 Windows 路径写法及授权文件短暂占用造成的 IMAGE_NOT_CONNECTED。助手只会重新核对本次授权，不会自动重投生图请求。重启电脑后请从启动器打开 Codex。
+3. 若仍遇到 IMAGE_NOT_CONNECTED，请保留错误码后面的完整提示，注明是直接打开还是通过启动器打开。无需删除配置或重置登录。若提示已有任务结果未知，请先核对用量，避免重复提交。
 
 离线中文（实验）
 
@@ -6,7 +12,7 @@ AI Whale 启动器 · v0.5.0 · Windows x64 正式版
 
 离线加载默认关闭。测试版与正式版共用本机设置，切换前请先右键托盘里的鲸鱼图标，选择「退出」。
 
-1. 打开正式版，在「本机工具 → Codex 界面语言」点「启用简体中文」并确认。只想保存语言偏好时，点语言旁的「?」，选择「仅保存中文偏好」。
+1. 打开启动器，在「本机工具 → Codex 界面语言」点「启用简体中文」并确认。只想保存语言偏好时，点语言旁的「?」，选择「仅保存中文偏好」。
 2. 如果 Codex 已打开，先保存工作，再选「立即重启」。也可选「稍后手动重启」，等方便时完全退出 Codex，再从 AI Whale 点「启动 Codex」。待处理的语言选择可用「取消更改」撤销。
 3. 回到「本机工具」查看状态。「上次启动已应用离线设置」表示新窗口已出现，启动器收到了中文设置和翻译开关信号。若提示未能确认中文显示，请查看 Codex 的实际界面。
 
@@ -180,7 +186,7 @@ AI Whale 账号
 
 源码与许可
 
-本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.5.0-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
+本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.5.1-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
 项目仓库 https://github.com/kun905/ai-whale-launcher-open
 
 AI Whale 是独立第三方工具，与 OpenAI 和 Microsoft 无隶属关系。

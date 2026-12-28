@@ -12,6 +12,7 @@ namespace AIWhale {
         Account selected;
         string session;
         ImagePreference choice;
+        byte[] ownerReceipt,inactiveGrant;
         readonly Func<ProcessStartInfo,string> startHost;
         internal bool HostReady {get;private set;}
         internal string Warning {get;private set;}
@@ -42,7 +43,7 @@ namespace AIWhale {
                     process.StandardInput.Close();
                     process.StandardError.Close();
                     var hello=output.ReadLineAsync();
-                    ready=hello.Wait(3000) && hello.Result=="READY" && !process.HasExited;
+                    ready=hello.Wait(9000) && hello.Result=="READY" && !process.HasExited;
                     return ready?hello.Result:null;
                 }finally{
                     // Only this unready child can be stopped. Older hosts may
@@ -107,23 +108,39 @@ namespace AIWhale {
                 data.image.group_id==choice.group &&
                 (choice.model=="" || ImageAccount.Models(data).Contains(choice.model));
         }
-        internal void Activate(string home,Account current){
-            if(helper==null)return;
-            if(!String.Equals(helper.Configuration,IO.Utf8.GetString(new Provider(home).Read()),StringComparison.Ordinal))
+        internal void Published(string home){
+            ownerReceipt=ImageRegistration.PublishedOwner(home,Executable);
+            inactiveGrant=ImageRegistration.InactiveGrant();
+        }
+        void CheckPublication(string home){
+            if(!ownerReceipt.SequenceEqual(ImageRegistration.PublishedOwner(home,Executable)) ||
+                !IO.Utf8.GetBytes(helper.Configuration).SequenceEqual(new Provider(home).Read()))
                 throw new Notice("Codex 配置已变化，请刷新后重新启动。");
+        }
+        internal void Activate(string home,Account current,Action guard=null){
+            if(helper==null)return;
+            // The standalone interop driver publishes without SharedConfig.
+            if(ownerReceipt==null)Published(home);
+            CheckPublication(home);
             if(!Allowed(current) || !ImageAccount.SameChoices(selected,current)){
                 Warning="生图权限已变化，本次仅启用对话。请刷新账户核对。";
-                return;
+            }else{
+                try{
+                    helper.Bind(choice.device_id,choice.group,session,choice.model==""?null:choice.model,inactiveGrant);
+                    if(startHost(HostCommand(Executable))=="READY" && helper.Ready(session)){
+                        CheckPublication(home);
+                        HostReady=true;
+                        return;
+                    }
+                }catch(Exception){/* Never expose raw host output or system paths. */}
+                Warning="本机生图助手未就绪，本次仅启用对话。请退出 Codex 后从启动器重试。";
             }
             try{
-                helper.Bind(choice.device_id,choice.group,session,choice.model==""?null:choice.model);
-                if(startHost(HostCommand(Executable))=="READY"){
-                    HostReady=true;
-                    return;
-                }
-            }catch(Exception){/* Never surface a process error or raw output in the launcher. */}
-            Warning="本机生图助手未能启动，本次仅启用对话。请退出 Codex 后从启动器重试。";
-            Abort();
+                helper.AbortActivation();
+                ImageRegistration.RemoveFailed(home,helper,ownerReceipt,guard??SwitchProcesses.RequireIdle);
+            }catch(Notice){throw;}
+            catch(OperationCanceledException){throw;}
+            catch(Exception){throw new Notice("无法安全移除本次未连接的生图配置，请核对授权和 Codex 设置后重试。");}
         }
         internal void Abort(){
             HostReady=false;

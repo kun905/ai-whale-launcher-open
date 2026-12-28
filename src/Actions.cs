@@ -165,6 +165,7 @@ namespace AIWhale {
                 switching=new SwitchStep{phase="preflight",detail="",canCancel=true,message=""};
                 historyProgress="正在检查 Codex 进程和所选通道";
                 historyResult=null;nativeReport=null;
+                bool handedOff=false;
                 Render();
                 try{
                     var home=SharedConfig.Home(false);
@@ -254,6 +255,10 @@ namespace AIWhale {
                             if(new Provider(home).State()!=(relay?"relay":"direct"))
                                 throw new Notice("通道已变化，请重新切换。");
                         };
+                        Action guardImages=()=>{
+                            device.CheckSession(SessionStamp());
+                            checkApplied();
+                        };
                         checkApplied();
                         if(!relay){
                             op.Report("verify","正在核对官方账号");
@@ -309,12 +314,12 @@ namespace AIWhale {
                             op.Report("launch","正在通过"+route+"通道打开 Codex");
                             if(relay && images.Executable!=null){
                                 var current=account;
-                                await Task.Run(()=>images.Activate(home,current));
-                                device.CheckSession(SessionStamp());
-                                checkApplied();
+                                await Task.Run(()=>images.Activate(home,current,guardImages));
+                                guardImages();
                             }
                             if(Language.Status(home).offline && OfflineChinese.Supported(target))op.Report("launch","正在尝试加载 Codex 内置中文");
                             var localized=await Task.Run(()=>target.Start(home,choice==null?null:choice.id));
+                            handedOff=true;
                             message="已通过"+route+"通道启动 Codex。";
                             if(localized==false){
                                 partial=true;
@@ -324,7 +329,10 @@ namespace AIWhale {
                         }else message="已应用"+route+"通道，直接打开 Codex 也会使用它。";
                         if(relay && action!="launch" && images.Executable!=null){
                             var current=account;
-                            await Task.Run(()=>images.Activate(home,current));
+                            guardImages();
+                            await Task.Run(()=>images.Activate(home,current,guardImages));
+                            guardImages();
+                            handedOff=true;
                         }
                     }
                     if(localeChanged){message+="检测到语言被手动修改，已保留当前设置。";partial=true;}
@@ -335,7 +343,9 @@ namespace AIWhale {
                     Tip(message);
                     if(action=="launch")HideToTray(partial || nativeReport.missing>0 || nativeReport.encrypted?message:null);
                 }catch(Exception error){
-                    images.Abort();
+                    // A tray or notification failure after a successful handoff
+                    // must not invalidate the grant already in use by Codex.
+                    if(!handedOff)images.Abort();
                     bool cancelled=error is OperationCanceledException;
                     if(!relay && op.Applied && signedHome==null)ResetOfficial("实际登录未确认，请重新核对。");
                     var notice=error as Notice;

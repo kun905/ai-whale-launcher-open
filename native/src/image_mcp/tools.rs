@@ -19,14 +19,14 @@ pub trait ImageBackend {
     fn invoke(&mut self, name: &str, arguments: &Map<String, Value>) -> Value;
 }
 
-pub struct Disconnected;
+pub struct Disconnected(pub &'static str);
 
 impl ImageBackend for Disconnected {
     fn invoke(&mut self, _: &str, _: &Map<String, Value>) -> Value {
         let detail = json!({
             "status": "failed",
             "code": "IMAGE_NOT_CONNECTED",
-            "message": "AI Whale 尚未接通生图服务，本次未提交请求。请勿自动重试。"
+            "message": format!("{}本次未提交请求。请勿自动重试。", self.0)
         });
         json!({
             "isError": true,

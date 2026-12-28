@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -47,10 +48,10 @@ namespace AIWhale {
                 return o;
             }catch{throw new Notice("无法确认原生图配置的归属，已保留现有配置。");}
         }
-        static void Save(Owner owner){
+        static void Save(Owner owner,byte[] expected=null){
             HistoryFile.ValidatePath(OwnerPath,IO.Root);
             var bytes=IO.Utf8.GetBytes(owner==null?"{}":IO.Serialize(owner));
-            IO.Protect(OwnerPath,bytes);
+            IO.Write(OwnerPath,ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser),expected);
             if(!bytes.SequenceEqual(IO.Unprotect(OwnerPath)))throw new Notice("无法核验本机生图配置记录。");
         }
 
@@ -85,7 +86,9 @@ namespace AIWhale {
         // Record both versions before publication, so a process interruption
         // before or after IO.Write can still be recovered without guessing.
         internal static void Begin(string home,string executable){
-            ImageMcp.Disarm();
+            // Publish an explicit empty marker even on first use. It can be
+            // pinned while a failed activation rolls back its own TOML block.
+            ImageMcp.Disarm(initialize:executable!=null);
             if(executable==null)return;
             var current=Load();
             if(!Trusted(executable) || current!=null && !Same(current.home,home))
@@ -98,6 +101,46 @@ namespace AIWhale {
             if(current==null || !Same(current.home,home))return;
             if(executable==null)Save(null);
             else if(current.previous!=null){current.previous=null;Save(current);}
+        }
+
+        // A new publication rewrites the protected owner even if it points to
+        // the same helper. A delayed failure cannot claim that registration.
+        internal static byte[] PublishedOwner(string home,string executable){
+            using(HistoryFile.Open(OwnerPath,false,IO.Root)){
+                var owner=Load();
+                if(owner==null || owner.previous!=null || !Same(owner.home,home) ||
+                   !Same(owner.installation,Installation) || !Same(owner.executable,executable))throw Changed();
+                return File.ReadAllBytes(OwnerPath);
+            }
+        }
+        static Notice Changed(){return new Notice("本机生图配置或授权已变化，请核对后重新启动。");}
+        internal static byte[] InactiveGrant(){
+            using(HistoryFile.Open(ImageMcp.Gate,false,IO.Root)){
+                if(IO.Utf8.GetString(IO.Unprotect(ImageMcp.Gate))!="{}")throw Changed();
+                return File.ReadAllBytes(ImageMcp.Gate);
+            }
+        }
+        internal static void RemoveFailed(string home,ImageMcp helper,byte[] receipt,Action guard){
+            guard();
+            var cfg=new Provider(home);
+            var before=IO.Utf8.GetBytes(helper.Configuration);
+            if(!before.SequenceEqual(cfg.Read()))throw Changed();
+            var next=IO.Utf8.GetBytes(ImageMcpConfig.Remove(helper.Configuration,helper.Executable));
+            SharedConfig.Archive(home,before);
+            guard();
+            HistorySources.CheckDirectory(home,home);
+            if(SharedConfig.Pending(home))throw Changed();
+            // Never call Remove/Stop here: those intentionally revoke any
+            // active grant. Hold the inactive file across both replacements.
+            using(HistoryFile.Open(ImageMcp.Gate,false,IO.Root)){
+                InactiveGrant();
+                using(HistoryFile.Open(OwnerPath,false,IO.Root)){
+                    if(!receipt.SequenceEqual(PublishedOwner(home,helper.Executable)))throw Changed();
+                    IO.Write(cfg.FileName,next,before);
+                    if(!next.SequenceEqual(cfg.Read()))throw Changed();
+                }
+                Save(null,receipt);
+            }
         }
 
         // For an image-only change, never re-run the account or history switch.

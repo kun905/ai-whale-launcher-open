@@ -266,11 +266,13 @@ namespace AIWhale {
                 using(var lost=new ImageLaunch(fakeHost)){
                     lost.Select(account,session);
                     SharedConfig.Apply(true,false,idle,null,stop,true,lost);
-                    lost.Activate(home,ImageFixture(false));
+                    lost.Activate(home,ImageFixture(false),idle);
                     Test(starts==attempts && !String.IsNullOrEmpty(lost.Warning) && !ImageRegistration.Applied(home,pref) &&
-                        provider.State()=="relay","loss of image permission during launch leaves chat and no image grant");
+                        provider.State()=="relay" && Provider.SharedPlain(File.ReadAllText(file))==original &&
+                        IO.Utf8.GetString(IO.Unprotect(owner))=="{}",
+                        "loss of image permission leaves chat and personal MCP without a disconnected image entry");
                 }
-                foreach(string reply in new[]{null,"READY ","ready","exception"}){
+                foreach(string reply in new[]{null,"READY ","ready","exception","READY"}){
                     bool attempted=false;
                     using(var failed=new ImageLaunch(info=>{
                         attempted=true;
@@ -279,13 +281,47 @@ namespace AIWhale {
                     })){
                         failed.Select(account,session);
                         SharedConfig.Apply(true,false,idle,null,stop,true,failed);
-                        failed.Activate(home,account);
+                        failed.Activate(home,account,idle);
                         Test(attempted && !failed.HostReady && !String.IsNullOrEmpty(failed.Warning) &&
                             !failed.Warning.Contains("private fixture text") && !ImageRegistration.Applied(home,pref) &&
                             IO.Utf8.GetString(IO.Unprotect(gate))=="{}" && provider.State()=="relay" &&
-                            IO.ReadSession()==session && ImagePreference.Read(account,session,home)!=null,
-                            "host timeout, bad greeting or failure disarms this launch without interrupting chat");
+                            Provider.SharedPlain(File.ReadAllText(file))==original && IO.Utf8.GetString(IO.Unprotect(owner))=="{}" &&
+                            IO.ReadSession()==session && ImagePreference.Read(account,session,home).model==pref.model,
+                            "timeout, bad greeting or READY without this event removes only the failed image registration");
                     }
+                }
+                foreach(var race in new[]{"busy","config","owner","grant"}){
+                    using(var failed=new ImageLaunch(info=>null)){
+                        failed.Select(account,session);
+                        SharedConfig.Apply(true,false,idle,null,stop,true,failed);
+                        var expected=provider.Read();
+                        var receipt=File.ReadAllBytes(owner);
+                        int guards=0;
+                        Action interrupted=()=>{
+                            if(++guards!=2)return;
+                            if(race=="busy")throw new Notice("busy");
+                            if(race=="config"){
+                                File.AppendAllText(file,"# later preference\r\n",IO.Utf8);
+                                expected=provider.Read();
+                            }else if(race=="owner"){
+                                ImageRegistration.Begin(home,failed.Executable);
+                                ImageRegistration.Complete(home,failed.Executable);
+                                receipt=File.ReadAllBytes(owner);
+                            }else IO.Protect(gate,grantBytes);
+                        };
+                        Test(Denied(()=>failed.Activate(home,account,interrupted)) && guards==2 &&
+                            provider.Read().SequenceEqual(expected) && File.ReadAllBytes(owner).SequenceEqual(receipt) &&
+                            (race!="grant" || IO.Unprotect(gate).SequenceEqual(grantBytes)),
+                            "failed host cannot remove a changed registration: "+race);
+                        if(race=="config")IO.Write(file,active,expected);
+                    }
+                }
+                using(var delayed=new ImageLaunch(info=>{launch();return "READY";})){
+                    delayed.Select(account,session);
+                    SharedConfig.Apply(true,false,idle,null,stop,true,delayed);
+                    Test(Denied(()=>delayed.Activate(home,account,idle)) && !delayed.HostReady &&
+                        ImageRegistration.Applied(home,pref) && provider.Read().SequenceEqual(active),
+                        "an unrelated READY cannot adopt or revoke a newer live grant");
                 }
                 using(var aborted=new ImageLaunch(fakeHost)){
                     aborted.Select(account,session);

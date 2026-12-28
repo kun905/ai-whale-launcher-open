@@ -5,9 +5,11 @@ SPDX-License-Identifier: AGPL-3.0-only. This program is distributed without warr
 
 This Windows launcher is an independent third-party project. It is not affiliated with or endorsed by OpenAI, Microsoft or the contributors to CodexPlusPlus. Product names and marks belong to their respective owners. No Codex desktop binaries, ChatGPT credentials or plugin bundles are distributed with this launcher.
 
-The corresponding source archive for this version is `AI-Whale-Launcher-0.5.0-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
+The corresponding source archive for this version is `AI-Whale-Launcher-0.5.1-source.zip`. It contains the source, build and installer scripts, license texts and build instructions in README.md and native/README.md. The project repository is https://github.com/kun905/ai-whale-launcher-open.
 
 AI Whale contributors added opt-in offline Chinese support in 0.5.0 beta 1. The launcher uses a private child-process pipe and its embedded resources/offline-zh.js to request the desktop application's own translations when the translation flag is unavailable. The launcher ships no Codex language packs or modified desktop binaries.
+
+In 0.5.1, AI Whale contributors updated local image helper startup, authorization checks, Windows path handling and launch failure recovery. The image provider and billing protocol are unchanged.
 
 The v0.5.0 release combines language selection and optional offline loading in one confirmation. Offline loading remains off by default. On supported installations, a successful launch keeps the translation helper available for page reloads in that window until the window is destroyed, even after the launcher exits. The launcher closes its active pipe endpoints after the startup check. Users can save the language preference alone on unsupported installations, restore the previous language or keep later manual changes. Existing upstream revisions and licenses are unchanged.
 

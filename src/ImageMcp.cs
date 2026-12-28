@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 
 namespace AIWhale {
@@ -16,6 +17,8 @@ namespace AIWhale {
         internal readonly string Executable,Configuration;
         readonly FileStream verified;
         byte[] activation;
+        string activationId;
+        internal static string Gate {get{return IO.Data("image-access.dpapi");}}
 
         ImageMcp(string exe,string config,FileStream guard) {
             Executable=exe;
@@ -26,11 +29,11 @@ namespace AIWhale {
 
         // Only the launcher will publish an opt-in after verifying the server
         // response for this exact pairing. Signing in alone never calls this.
-        internal void Bind(long deviceId,long groupId,string pairedSession,string model){
+        internal void Bind(long deviceId,long groupId,string pairedSession,string model,byte[] expected=null){
             if(verified.SafeFileHandle.IsClosed || deviceId<=0 || groupId<=0 || Group.IsTier(groupId) ||
                pairedSession!=IO.ReadSession() ||
                (model!=null && !ImageAccount.Supports(model)))throw Unavailable();
-            string target=IO.Data("image-access.dpapi");
+            string target=Gate;
             HistoryFile.ValidatePath(target,IO.Root);
             var grant=new {
                 version=GrantVersion,provider="sub2api",device_id=deviceId,group_id=groupId,
@@ -39,8 +42,17 @@ namespace AIWhale {
                 helper_sha256=IO.HashFile(Executable),model=model
             };
             var encrypted=ProtectedData.Protect(IO.Utf8.GetBytes(IO.Serialize(grant)),null,DataProtectionScope.CurrentUser);
-            IO.Write(target,encrypted);
+            IO.Write(target,encrypted,expected);
             activation=encrypted;
+            activationId=grant.activation;
+        }
+        // READY must refer to the same grant this instance just wrote. A
+        // different live helper can have the same device, model and version.
+        internal bool Ready(string session){
+            if(activation==null)return false;
+            using(HistoryFile.Open(Gate,false,IO.Root))
+                return File.ReadAllBytes(Gate).SequenceEqual(activation) && IO.ReadSession()==session &&
+                    ImageRegistration.HostReady(activationId);
         }
         internal void AbortActivation(){
             // A delayed handoff failure must never revoke a newer activation.
@@ -48,11 +60,14 @@ namespace AIWhale {
             Disarm(activation);
             activation=null;
         }
-        internal static void Disarm(byte[] expected=null){
-            string target=IO.Data("image-access.dpapi");
+        internal static void Disarm(byte[] expected=null,bool initialize=false){
+            string target=Gate;
             HistoryFile.ValidatePath(target,IO.Root);
-            if(File.Exists(target))
-                IO.Write(target,ProtectedData.Protect(IO.Utf8.GetBytes("{}"),null,DataProtectionScope.CurrentUser),expected);
+            if(!File.Exists(target)){
+                if(!initialize)return;
+                expected=new byte[0];
+            }
+            IO.Write(target,ProtectedData.Protect(IO.Utf8.GetBytes("{}"),null,DataProtectionScope.CurrentUser),expected);
         }
 
         static Notice Unavailable(){
