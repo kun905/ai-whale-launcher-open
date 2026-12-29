@@ -150,6 +150,8 @@ namespace AIWhale {
                         !String.Equals((string)metadata["productName"],"Codex",StringComparison.OrdinalIgnoreCase))return null;
                     var main=((string)metadata["main"]??"").Replace('\\','/');
                     if(main.StartsWith("./",StringComparison.Ordinal))main=main.Substring(2);
+                    var pieces=main.Split('/');
+                    if(pieces.Any(piece=>piece=="" || piece==".." || piece=="."))return null;
                     // Recent Codex builds emit a flat ASAR index. Older
                     // Electron archives use nested objects for each path.
                     // Accept both layouts while keeping the path traversal
@@ -159,8 +161,7 @@ namespace AIWhale {
                     if(files!=null)script=files[main]??files[main.Replace('/','\\')];
                     if(script==null){
                         script=index;
-                        foreach(var piece in main.Split('/')){
-                            if(piece=="" || piece==".." || piece==".")return null;
+                        foreach(var piece in pieces){
                             var children=script["files"];
                             script=children==null?null:children[piece];
                         }
