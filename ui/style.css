@@ -1103,9 +1103,12 @@ body{
 #wl-quick :is(#wl-quick-add,#wl-quick-image){position:relative;margin-left:10px}
 #wl-quick :is(#wl-quick-add,#wl-quick-image):before{content:"";height:12px;position:absolute;left:-9px;width:1px;background:var(--edge)}
 #wl-quick #wl-quick-image{padding-right:5px}
-#wl-quick:has([aria-checked=true]) #wl-quick-image svg{color:var(--brand)}
+#wl-quick:has(#wl-quick-toggle[aria-checked=true]) #wl-quick-image svg{color:var(--brand)}
 #wl-quick #wl-quick-toggle{padding-inline:4px;margin-left:-9px}
 #wl-quick-toggle>span{transform:scale(.84)}
+#wl-quick #wl-quick-video-toggle{padding-inline:4px;margin-left:-9px}
+#wl-quick:has(#wl-quick-video-toggle[aria-checked=true]) #wl-quick-video svg:first-child{color:var(--brand)}
+#wl-quick-video-toggle>span{transform:scale(.84)}
 #wl-launch #wl-message{color:var(--dim);position:absolute;top:calc(100% + 4px);text-align:center;width:100%;font-size:13px;line-height:1.5}
 #wl-launch #wl-home-update{position:absolute;top:2px;z-index:1;width:min(470px,96%);padding:9px 14px;border-radius:14px;gap:9px}
 #wl-home-update>svg{width:30px;height:30px;padding:6px}
@@ -1416,6 +1419,7 @@ button.wl-item[aria-pressed=true],button.wl-item[aria-pressed=true]:hover{box-sh
 .wl-hub:has(#wl-quick-video:not([hidden])){width:min(412px,100%)}
 #wl-quick #wl-quick-video{position:relative;margin-left:6px;gap:6px;flex:none}
 #wl-quick-video:before{content:"";position:absolute;left:-7px;background:var(--edge);height:12px;width:1px}
+#wl-quick-video-toggle{position:relative}
 #wl-quick-video[data-live=ready] .wl-glyph,#wl-quick-video[data-live=working] .wl-glyph{color:var(--brand)}
 #wl-quick-video[data-live=working] span{width:6px;height:6px;border-radius:50%;background:var(--brand)}
 #wl-sheet[data-view=video]{width:min(480px,calc(100vw - 28px))}
@@ -1445,5 +1449,6 @@ button.wl-item[aria-pressed=true],button.wl-item[aria-pressed=true]:hover{box-sh
  #wl-quick:has(#wl-quick-video:not([hidden])){gap:3px}
  #wl-quick:has(#wl-quick-video:not([hidden])) button{padding-inline:6px;gap:4px;font-size:12px}
  #wl-quick:has(#wl-quick-video:not([hidden])) #wl-quick-toggle{display:none}
+ #wl-quick:has(#wl-quick-video:not([hidden])) #wl-quick-video-toggle{display:none}
  #wl-quick:has(#wl-quick-video:not([hidden])) #wl-quick-image svg:last-child{display:none}
 }

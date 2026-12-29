@@ -186,6 +186,7 @@ bind('quick-toggle',()=>$('image-toggle').click())
 bind('wallet-group',()=>showSheet('groups','wallet'))
 bind('wallet-image',()=>showSheet('image','wallet'))
 bind('quick-video',()=>showSheet('video'))
+bind('quick-video-toggle',()=>$('video-toggle').click())
 bind('wallet-video',()=>showSheet('video','wallet'))
 bind('groups-refresh',()=>$('refresh').click())
 systemMotion.addEventListener('change',()=>{
@@ -1463,7 +1464,7 @@ bind('video-toggle',()=>enableVideo(!state.video?.enabled))
 bind('video-reconnect',()=>enableVideo(true))
 function drawVideo(s){
   const v=videoOffer(s),box=$('video-jobs')
-  for(const id of ['quick-video','wallet-video'])hide(id,!v)
+  for(const id of ['quick-video','quick-video-toggle','wallet-video'])hide(id,!v)
   if(!v){
     box.replaceChildren();videoListKey='';videoScope=''
     $('video-guide').open=false
@@ -1476,6 +1477,10 @@ function drawVideo(s){
   $('quick-video').title='AI 视频 · '+status+(active?' · '+active+' 个进行中':'')
   $('quick-video').setAttribute('aria-label',$('quick-video').title)
   $('quick-video').dataset.live=active?'working':v.applied?'ready':'off'
+  $('quick-video-toggle').setAttribute('aria-checked',String(!!v.enabled))
+  $('quick-video-toggle').disabled=!ready||!v.enabled&&(!v.available||!!s.shared?.pending)
+  $('quick-video-toggle').title=$('quick-video').title
+  $('quick-video-toggle').setAttribute('aria-label',$('quick-video').title)
   label('wallet-video-state',active?active+' 个进行中':status)
   label('video-status',!freshUsage(s)?'请先刷新 AI Whale 账户':!v.available?'新任务暂未开放，可查看已有任务':
     !v.enabled?'默认关闭，每次提交都需要你确认':

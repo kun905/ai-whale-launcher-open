@@ -171,6 +171,29 @@ namespace AIWhale {
             var keys=VideoArgs(prompt);
             var input=VideoInput.Parse(keys,models,false);
             Test(input.Seconds==4 && input.Resolution=="480p" && !input.Audio && input.Model==VideoPolicy.DefaultModel,"baseline Mini default is 4s 480p silent");
+            var frameArgs=VideoArgs(prompt);
+            frameArgs["first_frame_url"]="https://cdn.example.test/first.png";
+            frameArgs["last_frame_url"]="https://cdn.example.test/last.png";
+            var frameInput=VideoInput.Parse(frameArgs,models,false);
+            var frameBody=IO.Utf8.GetString(frameInput.Body());
+            Test(frameInput.HasFrames && frameInput.ReferenceSummary=="首帧 + 尾帧" && frameBody.Contains("first_frame") && frameBody.Contains("last_frame"),"first and last frame references are serialized");
+            var referenceArgs=VideoArgs(prompt);
+            referenceArgs["reference_images"]=new object[]{"https://cdn.example.test/reference.png"};
+            referenceArgs["reference_videos"]=new object[]{"https://cdn.example.test/reference.mp4"};
+            referenceArgs["reference_audios"]=new object[]{"https://cdn.example.test/reference.mp3"};
+            var referenceInput=VideoInput.Parse(referenceArgs,models,false);
+            var referenceBody=IO.Utf8.GetString(referenceInput.Body());
+            Test(referenceInput.HasReferences && referenceBody.Contains("reference_image") && referenceBody.Contains("reference_video") && referenceBody.Contains("reference_audio"),"image, video and audio references are serialized");
+            foreach(var bad in new[]{
+                new Dictionary<string,object>{{"last_frame_url","https://cdn.example.test/last.png"}},
+                new Dictionary<string,object>{{"first_frame_url","https://cdn.example.test/first.png"},{"reference_images",new object[]{"https://cdn.example.test/reference.png"}}},
+                new Dictionary<string,object>{{"first_frame_url","file:///C:/first.png"}},
+                new Dictionary<string,object>{{"reference_images",new object[]{"data:image/png;base64,abc"}}}
+            }){
+                var args=VideoArgs(prompt);
+                foreach(var pair in bad)args[pair.Key]=pair.Value;
+                Test(Denied(()=>VideoInput.Parse(args,models,false)),"invalid video reference rejected");
+            }
             foreach(var model in models){
                 var args=VideoArgs("被测试的分镜");
                 args["model"]=model;args["ratio"]="9:16";args["duration"]=15;
@@ -189,6 +212,9 @@ namespace AIWhale {
             var quoteMsg=JObject.Parse(IO.Utf8.GetString(VideoApi.QuoteBody(input,input.Body())));
             Test(quoteMsg["content"]==null && !quoteMsg.ToString().Contains(prompt) &&
                 (string)quoteMsg["request_sha256"]==IO.Hash(input.Body()),"an exact order quote transmits only price fields and a digest");
+            var referenceQuote=JObject.Parse(IO.Utf8.GetString(VideoApi.QuoteBody(referenceInput,referenceInput.Body(),true)));
+            Test(referenceQuote["content"]!=null && referenceQuote["content"].Any(x=>x["role"]!=null && (string)x["role"]=="reference_video") &&
+                !referenceQuote.ToString().Contains(prompt),"reference quote carries media metadata without transmitting the prompt");
             var priced=VideoMcp.Invoke(jobs,models,"estimate_video",new Dictionary<string,object>(),(x,y)=>true);
             Test(IO.Serialize(priced).Contains("2.10") && !IO.Serialize(priced).Contains("awv1_") && api.orders==0 &&
                 !jobs.All().Any() && !IO.Utf8.GetString(api.bytes).Contains(prompt),"free estimate reveals no permit or prompt and creates no receipt");

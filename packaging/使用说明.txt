@@ -1,8 +1,8 @@
-AI Whale 启动器 · v0.7.0 · Windows x64 正式版
+AI Whale 启动器 · v0.7.2 · Windows x64 正式版
 
 AI 视频（需服务端单独开放）
 
-1. 本版与旧版共用登录和设置。先退出托盘里的旧启动器。登录 AI Whale 后，在首页或账号面板点「AI 视频」，打开「在 Codex 中生成视频」，点「确认开启」。保存工作，退出 Codex，再通过 AI Whale 启动。未获开放的设备看不到入口。
+1. 本版与旧版共用登录和设置。先退出托盘里的旧启动器。登录 AI Whale 后，在首页顶部或账号面板点「AI 视频」，打开「在 Codex 中生成视频」，点「确认开启」。保存工作，退出 Codex，再通过 AI Whale 启动。未获开放的设备看不到入口。
 2. 可以先对 Codex 说「帮我设计一个清晨海面日出的镜头。先用 Seedance 2.0 Mini 询价，4 秒、480p、横屏、无声，先别生成。」视频询价不收费，GPT 对话仍沿用原来的计费方式。
 3. 满意后再说「按这版分镜生成一条视频。」核对弹窗里的提示词、模型、秒数、画面比例、声音、保存位置和预计冻结额，点「确认并提交」才会发给视频渠道。关闭窗口、点取消或 90 秒未确认都不会提交。视频共用站内余额，不能单独设置消费限额。实际用量可能高于预估，提交后无法取消。
 4. 保持 AI Whale 运行，缩到托盘也可以。点「AI 视频 → 本机任务」查看进度，或在原项目让 Codex「查上一条视频，完成后保存，不要重新生成」。优先保存到当前项目的 videos 文件夹，目录不可用时改存 Windows「视频」下的 AI Whale 文件夹。点「查看文件」即可定位。
@@ -209,7 +209,8 @@ AI Whale 账号
 
 源码与许可
 
-本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.7.0-beta.1-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
+本版采用 GNU AGPL v3.0。对应源码包为 AI-Whale-Launcher-0.7.2-source.zip。复用了 Codex++ 2.9.16 的管理器界面组件和 Rust 历史同步代码，保留了 AI Whale 的 Windows 宿主、设备授权和计费接入。安装管理沿用 Codex App Manager 的相关实现。许可与来源见随附的 LICENSE、NOTICE.md 和 licenses 文件夹。
 项目仓库 https://github.com/kun905/ai-whale-launcher-open
 
 AI Whale 是独立第三方工具，与 OpenAI 和 Microsoft 无隶属关系。
+

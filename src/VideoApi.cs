@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 namespace AIWhale {
     internal static class VideoPolicy {
         internal const string Mode="text-v1";
+        internal const string ReferenceMode="url-v1";
         internal const string DefaultModel="rh-seedance-2.0-mini";
         internal static readonly string[] Models={DefaultModel,"rh-seedance-2.0-fast","rh-seedance-2.0",
             "rh-seedance-2.5-flash","rh-seedance-2.5","rh-seedance-2.6-flash","rh-seedance-2.6"};
@@ -29,6 +30,7 @@ namespace AIWhale {
                 a.video.can_poll==b.video.can_poll && Allowed(a).SequenceEqual(Allowed(b));
         }
         internal static bool Enabled(Account a){return a!=null && a.video!=null && a.video.enabled;}
+        internal static bool References(Account a){return a!=null && a.video!=null && a.video.reference_mode==ReferenceMode;}
         internal static bool RequestID(string id){return id!=null && Regex.IsMatch(id,@"\A[0-9a-f]{32}\z");}
         internal static bool ReceiptID(string id){
             return id!=null && Regex.IsMatch(id,@"\Arhv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z");
@@ -46,10 +48,31 @@ namespace AIWhale {
         internal string Prompt,Model,Resolution,Ratio;
         internal int Seconds;
         internal bool Audio;
-        internal string Summary {get{return VideoPolicy.Label(Model)+"  ·  "+Seconds+" 秒  ·  "+Resolution+"  ·  "+Ratio+"  ·  "+(Audio?"有声":"无声");}}
+        internal string FirstFrame,LastFrame;
+        internal string[] ReferenceImages=new string[0],ReferenceVideos=new string[0],ReferenceAudios=new string[0];
+        internal bool HasFrames {get{return !String.IsNullOrEmpty(FirstFrame);}}
+        internal bool HasReferences {get{return ReferenceImages.Length>0 || ReferenceVideos.Length>0 || ReferenceAudios.Length>0;}}
+        internal string ReferenceSummary {get{
+            if(HasFrames)return "首帧"+(String.IsNullOrEmpty(LastFrame)?"":" + 尾帧");
+            if(!HasReferences)return "无参考素材";
+            return "参考图 "+ReferenceImages.Length+" 张 · 参考视频 "+ReferenceVideos.Length+" 个 · 参考音频 "+ReferenceAudios.Length+" 个";
+        }}
+        internal string Summary {get{return VideoPolicy.Label(Model)+"  ·  "+Seconds+" 秒  ·  "+Resolution+"  ·  "+Ratio+"  ·  "+(Audio?"有声":"无声")+"  ·  "+ReferenceSummary;}}
+        internal object[] Content(string text){
+            var content=new List<object>{new {type="text",text}};
+            if(HasFrames){
+                content.Add(new {type="image_url",role="first_frame",image_url=new {url=FirstFrame}});
+                if(!String.IsNullOrEmpty(LastFrame))content.Add(new {type="image_url",role="last_frame",image_url=new {url=LastFrame}});
+            }else{
+                foreach(var url in ReferenceImages)content.Add(new {type="image_url",role="reference_image",image_url=new {url}});
+                foreach(var url in ReferenceVideos)content.Add(new {type="video_url",role="reference_video",video_url=new {url}});
+                foreach(var url in ReferenceAudios)content.Add(new {type="audio_url",role="reference_audio",audio_url=new {url}});
+            }
+            return content.ToArray();
+        }
         internal byte[] Body(){
             return IO.Utf8.GetBytes(IO.Serialize(new {model=Model,duration=Seconds,resolution=Resolution,ratio=Ratio,
-                generate_audio=Audio,content=new[]{new {type="text",text=Prompt}}}));
+                generate_audio=Audio,content=Content(Prompt)}));
         }
         static T Value<T>(IDictionary<string,object> data,string name,T fallback){
             object v;
@@ -57,9 +80,35 @@ namespace AIWhale {
             if(!(v is T))throw Invalid();
             return (T)v;
         }
-        static Notice Invalid(){return new Notice("请检查文生视频参数。仅支持 4–15 秒、480p / 720p、指定画面比例和纯文字提示词，暂不接受参考文件、网址参数或自定义输出路径。");}
+        static string[] Strings(IDictionary<string,object> data,string name){
+            object raw;
+            if(!data.TryGetValue(name,out raw))return new string[0];
+            var list=raw as IList;
+            if(list==null || list.Count>30 || list.Cast<object>().Any(v=>!(v is string)))throw Invalid();
+            return list.Cast<string>().ToArray();
+        }
+        static string URL(IDictionary<string,object> data,string name){
+            object raw;
+            if(!data.TryGetValue(name,out raw))return null;
+            var value=raw as string;
+            if(String.IsNullOrWhiteSpace(value))throw Invalid();
+            try{VideoDownload.Address(value.Trim());}catch{throw Invalid();}
+            if(value.Length>4096)throw Invalid();
+            return value.Trim();
+        }
+        static string[] URLs(IDictionary<string,object> data,string name){
+            var values=Strings(data,name);
+            foreach(var value in values){try{VideoDownload.Address(value.Trim());}catch{throw Invalid();}if(value.Trim().Length>4096)throw Invalid();}
+            return values.Select(x=>x.Trim()).ToArray();
+        }
+        static int[] Limits(string model){
+            if(model.StartsWith("rh-seedance-2.0",StringComparison.Ordinal))return new[]{9,3,3};
+            if(model=="rh-seedance-2.5-flash" || model=="rh-seedance-2.6-flash")return new[]{10,5,5};
+            return new[]{30,10,10};
+        }
+        static Notice Invalid(){return new Notice("请检查视频参数。仅支持 4–15 秒、480p / 720p、指定画面比例和公开 HTTPS 参考地址。首尾帧不能与全能参考混用，暂不接受本地文件路径或自定义输出路径。");}
         internal static VideoInput Parse(IDictionary<string,object> data,string[] allowed,bool estimate){
-            var fields=new[]{"prompt","model","duration","resolution","ratio","generate_audio"};
+            var fields=new[]{"prompt","model","duration","resolution","ratio","generate_audio","first_frame_url","last_frame_url","reference_images","reference_videos","reference_audios"};
             if(data==null || data.Keys.Except(fields).Any())throw Invalid();
             var v=new VideoInput();
             v.Model=Value(data,"model",allowed.FirstOrDefault());
@@ -69,11 +118,23 @@ namespace AIWhale {
             v.Resolution=Value(data,"resolution",v.Model=="rh-seedance-2.6"?"720p":"480p");
             v.Audio=Value(data,"generate_audio",false);
             v.Prompt=Value(data,"prompt",estimate?"费用预估":"").Trim();
+            v.FirstFrame=URL(data,"first_frame_url");
+            v.LastFrame=URL(data,"last_frame_url");
+            v.ReferenceImages=URLs(data,"reference_images");
+            v.ReferenceVideos=URLs(data,"reference_videos");
+            v.ReferenceAudios=URLs(data,"reference_audios");
             if(v.Prompt.Length==0 || v.Prompt.Length>4000 || v.Prompt.Count(c=>!Char.IsLowSurrogate(c))>2000 ||
                v.Prompt.Any(c=>Char.IsControl(c) && c!='\n' && c!='\r' && c!='\t') ||
                Regex.IsMatch(v.Prompt,@"[\u202A-\u202E\u2066-\u2069]") ||
                v.Seconds<4 || v.Seconds>15 || !VideoPolicy.Ratios.Contains(v.Ratio) ||
                (v.Resolution!="480p" && v.Resolution!="720p") || (v.Model=="rh-seedance-2.6" && v.Resolution!="720p"))throw Invalid();
+            if(String.IsNullOrEmpty(v.FirstFrame) && !String.IsNullOrEmpty(v.LastFrame) ||
+               !String.IsNullOrEmpty(v.FirstFrame) && v.ReferenceImages.Length+v.ReferenceVideos.Length+v.ReferenceAudios.Length>0 ||
+               !String.IsNullOrEmpty(v.LastFrame) && v.ReferenceImages.Length+v.ReferenceVideos.Length+v.ReferenceAudios.Length>0)throw Invalid();
+            var limits=Limits(v.Model);
+            if(v.ReferenceImages.Length>limits[0] || v.ReferenceVideos.Length>limits[1] || v.ReferenceAudios.Length>limits[2] ||
+               v.Model.StartsWith("rh-seedance-2.0",StringComparison.Ordinal) && v.ReferenceAudios.Length>0 &&
+               v.ReferenceImages.Length+v.ReferenceVideos.Length==0)throw Invalid();
             // Pricing does not depend on the prompt. A free estimate never transmits the creative text.
             if(estimate)v.Prompt="费用预估";
             if(v.Body().Length>32768)throw Invalid();
@@ -117,6 +178,8 @@ namespace AIWhale {
     // Session only visits /launcher. The gateway accepts a short-lived exact-order
     // permit or a separate read-only permit. Neither ever follows a redirect.
     internal class VideoApi {
+        readonly bool references;
+        internal VideoApi(bool includeReferences=false){references=includeReferences;}
         const string Tasks="/api/v3/contents/generations/tasks";
         static string Send(string route,string bearer,byte[] body,string id){
             var req=Net.Request(Net.Site+route,body==null?12000:25000);
@@ -147,12 +210,17 @@ namespace AIWhale {
                 }
             }
         }
-        internal static byte[] QuoteBody(VideoInput input,byte[] committedBody){
+        internal static byte[] QuoteBody(VideoInput input,byte[] committedBody){return QuoteBody(input,committedBody,false);}
+        internal static byte[] QuoteBody(VideoInput input,byte[] committedBody,bool includeReferences){
+            var digest=committedBody==null?"":IO.Hash(committedBody);
+            if(!includeReferences)return IO.Utf8.GetBytes(IO.Serialize(new {model=input.Model,duration=input.Seconds,resolution=input.Resolution,
+                ratio=input.Ratio,generate_audio=input.Audio,request_sha256=digest}));
             return IO.Utf8.GetBytes(IO.Serialize(new {model=input.Model,duration=input.Seconds,resolution=input.Resolution,
-                ratio=input.Ratio,generate_audio=input.Audio,request_sha256=committedBody==null?"":IO.Hash(committedBody)}));
+                ratio=input.Ratio,generate_audio=input.Audio,content=input.Content("quote"),request_sha256=digest}));
         }
+        byte[] QuotePayload(VideoInput input,byte[] committedBody){return QuoteBody(input,committedBody,references);}
         internal virtual VideoQuote Quote(string session,string id,VideoInput input,byte[] committedBody){
-            var r=IO.Parse<APIReply<VideoQuote>>(Send("/api/v1/launcher/video-quote",session,QuoteBody(input,committedBody),id));
+            var r=IO.Parse<APIReply<VideoQuote>>(Send("/api/v1/launcher/video-quote",session,QuotePayload(input,committedBody),id));
             if(r==null || r.code!=0 || r.data==null)throw new Notice("VIDEO_QUOTE_UNAVAILABLE · 暂时无法报价，未提交。");
             return r.data;
         }

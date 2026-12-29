@@ -93,6 +93,7 @@ namespace AIWhale {
         public long group_id {get;set;}
         public string[] models {get;set;}
         public string mode {get;set;}
+        public string reference_mode {get;set;}
     }
     internal enum ImageResponseShape { Other, DisableOnly, Omitted }
     internal sealed class Account {

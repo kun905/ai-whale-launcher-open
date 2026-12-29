@@ -44,7 +44,7 @@ namespace AIWhale {
                     can_submit=Object.Equals(Field(video,"can_submit"),true),
                     can_poll=Object.Equals(Field(video,"can_poll"),true),
                     group_id=group is int || group is long?Convert.ToInt64(group):0,
-                    mode=Field(video,"mode") as string,models=Strings(Field(video,"models"))
+                    mode=Field(video,"mode") as string,reference_mode=Field(video,"reference_mode") as string,models=Strings(Field(video,"models"))
                 };
             }
             // When a device leaves the rollout, status offers only the off

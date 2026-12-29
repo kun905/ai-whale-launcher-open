@@ -150,20 +150,35 @@ namespace AIWhale {
                         !String.Equals((string)metadata["productName"],"Codex",StringComparison.OrdinalIgnoreCase))return null;
                     var main=((string)metadata["main"]??"").Replace('\\','/');
                     if(main.StartsWith("./",StringComparison.Ordinal))main=main.Substring(2);
-                    JToken script=index;
-                    foreach(var piece in main.Split('/')){
-                        if(piece=="" || piece==".." || piece==".")return null;
-                        script=script["files"][piece];
+                    var pieces=main.Split('/');
+                    if(pieces.Any(piece=>piece=="" || piece==".." || piece=="."))return null;
+                    // Recent Codex builds emit a flat ASAR index. Older
+                    // Electron archives use nested objects for each path.
+                    // Accept both layouts while keeping the path traversal
+                    // restricted to the declared main script.
+                    JToken script=null;
+                    var files=index["files"] as JObject;
+                    if(files!=null)script=files[main]??files[main.Replace('/','\\')];
+                    if(script==null){
+                        script=index;
+                        foreach(var piece in pieces){
+                            var children=script["files"];
+                            script=children==null?null:children[piece];
+                        }
                     }
+                    if(script==null)return null;
                     var scriptLength=(long)script["size"];
                     var scriptOffset=(long)script["offset"];
                     if(scriptLength<1 || scriptOffset<0 || scriptLength>reader.BaseStream.Length ||
                         scriptOffset>reader.BaseStream.Length-8-header-scriptLength)return null;
                     var version=(string)metadata["version"];
-                    if(!System.Text.RegularExpressions.Regex.IsMatch(version??"",@"\A\d{1,5}(\.\d{1,5}){2,3}\z"))return null;
-                    // Electron build numbers may exceed the MSIX component
-                    // limit of 65535, and do not equal the package version.
-                    return Version.Parse(version.Split('.').Length==3?version+".0":version).ToString();
+                    // Electron build numbers can exceed the five-digit MSIX
+                    // component limit. Keep the embedded value numeric and
+                    // bounded, then let System.Version reject overflow.
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(version??"",@"\A\d{1,9}(\.\d{1,9}){2,3}\z"))return null;
+                    Version embedded;
+                    if(!Version.TryParse(version.Split('.').Length==3?version+".0":version,out embedded))return null;
+                    return embedded.ToString();
                 }
             }catch{return null;}
         }

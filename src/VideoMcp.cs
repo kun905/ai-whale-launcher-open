@@ -22,7 +22,7 @@ namespace AIWhale {
             return new {name,description,inputSchema=new {type="object",properties,required,additionalProperties=false},
                 annotations=new {readOnlyHint=read,destructiveHint=name=="create_video",idempotentHint=name!="create_video",openWorldHint=name!="list_video_tasks"}};
         }
-        internal static object[] Tools(string[] models){
+        internal static object[] Tools(string[] models,bool references){
             var fields=new Dictionary<string,object>{
                 {"model",new {type="string",@enum=models,description="默认 "+models.First()+"。使用给出的真实模型名。"}},
                 {"duration",new {type="integer",minimum=4,maximum=15,@default=4,description="秒数"}},
@@ -30,13 +30,29 @@ namespace AIWhale {
                 {"resolution",new {type="string",@enum=new[]{"480p","720p"},description="通常默认 480p，2.6 标准版仅限 720p。"}},
                 {"generate_audio",new {type="boolean",@default=false,description="是否同时生成声音，默认无声。"}}
             };
+            if(references){
+                fields["first_frame_url"]=new {type="string",format="uri",description="可选。公开 HTTPS 首帧图片地址。启动器不会上传本地文件。"};
+                fields["last_frame_url"]=new {type="string",format="uri",description="可选。公开 HTTPS 尾帧图片地址，必须同时提供 first_frame_url。"};
+                fields["reference_images"]=new {type="array",items=new {type="string",format="uri"},maxItems=30,description="可选。公开 HTTPS 参考图片地址。与首尾帧互斥。"};
+                fields["reference_videos"]=new {type="array",items=new {type="string",format="uri"},maxItems=10,description="可选。公开 HTTPS 参考视频地址。与首尾帧互斥。"};
+                fields["reference_audios"]=new {type="array",items=new {type="string",format="uri"},maxItems=10,description="可选。公开 HTTPS 参考音频地址。与首尾帧互斥。"};
+            }
+            string promptDescription=references?
+                "单段文字分镜、主体动作、镜头、光线与节奏。参考素材必须使用公开 HTTPS 地址。":
+                "单段纯文字分镜、主体动作、镜头、光线与节奏。";
             var create=new Dictionary<string,object>(fields){
-                {"prompt",new {type="string",minLength=1,maxLength=2000,description="单段纯文字分镜、主体动作、镜头、光线与节奏。不可引用未上传的素材。"}}
+                {"prompt",new {type="string",minLength=1,maxLength=2000,description=promptDescription}}
             };
+            string estimateDescription=references?
+                "AI Whale 视频费用预估。可带首尾帧或参考素材地址，只询价，不提交任务、不扣费。展示站内预计冻结额，并告知最终按实际用量结算。":
+                "AI Whale 视频费用预估。当前仅使用文字参数，只询价，不提交任务、不扣费。展示站内预计冻结额，并告知最终按实际用量结算。";
+            string createDescription=references?
+                "仅当用户明确要求生成视频时调用。每次只创建一条 Seedance 视频，支持首尾帧或公开 HTTPS 参考素材，AI Whale 会在本机另行确认费用。取消、超时、断线或待核对时绝不自动重发，改用 list_video_tasks 和 get_video_task。":
+                "仅当用户明确要求生成视频时调用。每次只创建一条 Seedance 视频，AI Whale 会在本机另行确认费用。取消、超时、断线或待核对时绝不自动重发，改用 list_video_tasks 和 get_video_task。";
             return new[]{
-                Tool("estimate_video","AI Whale 文生视频费用预估。只询价，不提交任务、不扣费。展示站内预计冻结额，并告知最终按实际用量结算。",
+                Tool("estimate_video",estimateDescription,
                     fields,new string[0],true),
-                Tool("create_video","仅当用户明确要求生成视频时调用。每次只创建一条 Seedance 视频，AI Whale 会在本机另行确认费用。取消、超时、断线或待核对时绝不自动重发，改用 list_video_tasks 和 get_video_task。暂不支持图片或视频参考。",
+                Tool("create_video",createDescription,
                     create,new[]{"prompt"},false),
                 Tool("get_video_task","凭 task_id 或 request_id 查进度，成功后优先保存 MP4 到当前项目 videos 目录，下载失败可用同一编号重试。该操作不会重新生成。",
                     new Dictionary<string,object>{{"task_id",Property("string","创建结果的 task_id 或本机 request_id")}},new[]{"task_id"},false),
@@ -49,7 +65,7 @@ namespace AIWhale {
                     if(args.ContainsKey("prompt"))throw Bad();
                     var v=VideoInput.Parse(args,models,true);
                     var q=jobs.Estimate(v);
-                    return new {model=v.Model,duration=v.Seconds,resolution=v.Resolution,ratio=v.Ratio,generate_audio=v.Audio,
+                    return new {model=v.Model,duration=v.Seconds,resolution=v.Resolution,ratio=v.Ratio,generate_audio=v.Audio,reference_summary=v.ReferenceSummary,
                         hold_balance=q.hold_balance,sufficient_balance=q.balance>=q.hold_balance,
                         message="仅询价，未扣费。预计冻结 "+VideoPolicy.Money(q.hold_balance)+" 站内余额，实际结算可能更高。"};
                 }
@@ -74,6 +90,12 @@ namespace AIWhale {
             object value;
             return obj!=null && obj.TryGetValue(key,out value)?value:null;
         }
+        static bool HasReferenceArguments(IDictionary<string,object> args){
+            if(args==null)return false;
+            foreach(var key in new[]{"first_frame_url","last_frame_url","reference_images","reference_videos","reference_audios"})
+                if(args.ContainsKey(key))return true;
+            return false;
+        }
         static string Exe {get{return Assembly.GetExecutingAssembly().Location;}}
         VideoGrant Current(out string session){
             var grant=VideoGrant.Connect(Exe,out session);
@@ -87,14 +109,24 @@ namespace AIWhale {
             try{
                 string session;
                 var g=Current(out session);
-                Action check=()=>{stop.Token.ThrowIfCancellationRequested();g.Recheck(Exe,session);};
-                var jobs=new VideoJobs(new VideoApi(),session,g.device,g.group,check,null,VideoDownload.Project(),g.home);
                 string name=Field(data,"name") as string;
                 var raw=Field(data,"arguments");
                 var args=raw==null?new Dictionary<string,object>():raw as Dictionary<string,object>;
                 if(args==null)throw Bad();
+                bool references=false;
+                if(HasReferenceArguments(args)){
+                    Account status;
+                    try{status=Net.Call<Account>("status",null,session);}
+                    catch{throw new Notice("VIDEO_REFERENCE_UNAVAILABLE · 当前服务端尚未开放参考素材，请先刷新启动器后再试。");}
+                    references=VideoPolicy.References(status);
+                    if(!references)throw new Notice("VIDEO_REFERENCE_UNAVAILABLE · 当前服务端尚未开放参考素材，请先刷新启动器后再试。");
+                }
+                Action check=()=>{stop.Token.ThrowIfCancellationRequested();g.Recheck(Exe,session);};
+                var jobs=new VideoJobs(new VideoApi(references),session,g.device,g.group,check,null,VideoDownload.Project(),g.home);
                 check();
-                var result=Invoke(jobs,g.models,name,args,(v,q)=>VideoConsent.Ask(v,q,stop.Token));
+                var result=Invoke(jobs,g.models,name,args,(v,q)=>{
+                    return VideoConsent.Ask(v,q,stop.Token);
+                });
                 check();
                 Finish(id,IO.Serialize(result),false,stop);
             }catch(Notice e){Finish(id,e.Message,true,stop);}
@@ -146,8 +178,16 @@ namespace AIWhale {
             if(!initialized){Error(id,-32002,"Not initialized");return;}
             if(method=="tools/list"){
                 string[] models=VideoPolicy.Models;
-                try{string unused;models=Current(out unused).models;}catch(Notice){}
-                Reply(id,new {tools=Tools(models)});return;
+                bool references=false;
+                try{
+                    string currentSession; var grant=Current(out currentSession);
+                    if(grant.models!=null && grant.models.Length>0)models=grant.models;
+                    var status=Net.Call<Account>("status",null,currentSession);
+                    var allowed=VideoPolicy.Allowed(status);
+                    if(allowed.Length>0)models=allowed;
+                    references=VideoPolicy.References(status);
+                }catch(Notice){}
+                Reply(id,new {tools=Tools(models.Length==0?VideoPolicy.Models:models,references)});return;
             }
             if(method!="tools/call"){Error(id,-32601,"Method not found");return;}
             lock(sync){
