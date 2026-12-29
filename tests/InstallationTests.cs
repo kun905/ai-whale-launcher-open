@@ -20,6 +20,18 @@ namespace AIWhale {
                 writer.Write(index.Length);writer.Write(index);writer.Write(json);writer.Write((byte)0);
             }
         }
+        static void FixtureFlatArchive(string file,string name,string version){
+            var json=IO.Utf8.GetBytes(IO.Serialize(new {name,version,main=".vite/build/main.js"}));
+            var files=new Dictionary<string,object>{
+                {"package.json",new{size=json.Length,offset="0"}},
+                {".vite/build/main.js",new{size=1,offset=json.Length.ToString()}}
+            };
+            var index=IO.Utf8.GetBytes(IO.Serialize(new {files}));
+            using(var writer=new BinaryWriter(File.Create(file))){
+                writer.Write(4);writer.Write(index.Length+8);writer.Write(index.Length+4);
+                writer.Write(index.Length);writer.Write(index);writer.Write(json);writer.Write((byte)0);
+            }
+        }
         static StoreApp FixtureInstallation(string root,string name,string version){
             var dir=FolderIn(root,name);
             var bin=FolderIn(dir,"app");
@@ -58,6 +70,15 @@ namespace AIWhale {
             var broken=FixtureInstallation(root,"26.12.03","26.12.3");
             var first=FixtureInstallation(root,"26.12.02","26.12.71434");
             var second=FixtureInstallation(root,"26.12.01","26.12.1");
+            var flatRoot=FolderIn(root,"flat-asar");
+            var flatBin=FolderIn(flatRoot,"app");
+            var flatResources=FolderIn(flatBin,"resources");
+            File.WriteAllText(Path.Combine(flatBin,"ChatGPT.exe"),"fixture");
+            File.WriteAllText(Path.Combine(flatResources,"codex.exe"),"fixture");
+            FixtureFlatArchive(Path.Combine(flatResources,"app.asar"),"openai-codex-electron","26.1218.102019");
+            var flat=Packages.InstalledAt(flatRoot);
+            Test(flat!=null && flat.Version=="26.1218.102019.0",
+                "new flat ASAR index and six-digit build resolve the Codex version");
             var webview=Path.Combine(Path.GetDirectoryName(first.CLI),"webview.asar");
             Test(first.Portable && !OfflineChinese.Supported(first),"legacy portable layout defaults to ordinary launch");
             FixtureArchive(webview,"webview","26.12.71434");
