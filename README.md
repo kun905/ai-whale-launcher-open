@@ -1,12 +1,12 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.7.0 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.7.1 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
 
-官网和自动更新现已提供 v0.7.0 正式版。本版增加独立视频助手，服务端按设备开放。
+官网和自动更新现已提供 v0.7.1 正式版。本版统一了 AI 生图和 AI 视频的顶部开关，视频详情仍可从名称或箭头打开。
 
 ### AI 视频（需服务端单独开放）
 
-1. 本版与旧版共用登录和设置。先退出托盘里的旧启动器。登录 AI Whale 后，在首页或账号面板点「AI 视频」，打开「在 Codex 中生成视频」，点「确认开启」。保存工作，退出 Codex，再通过 AI Whale 启动。未获开放的设备看不到入口。
+1. 本版与旧版共用登录和设置。先退出托盘里的旧启动器。登录 AI Whale 后，在首页顶部或账号面板点「AI 视频」，打开「在 Codex 中生成视频」，点「确认开启」。保存工作，退出 Codex，再通过 AI Whale 启动。未获开放的设备看不到入口。
 2. 可以先对 Codex 说「帮我设计一个清晨海面日出的镜头。先用 Seedance 2.0 Mini 询价，4 秒、480p、横屏、无声，先别生成。」视频询价不收费，GPT 对话仍沿用原来的计费方式。
 3. 满意后再说「按这版分镜生成一条视频。」核对弹窗里的提示词、模型、秒数、画面比例、声音、保存位置和预计冻结额，点「确认并提交」才会发给视频渠道。关闭窗口、点取消或 90 秒未确认都不会提交。视频共用站内余额，不能单独设置消费限额。实际用量可能高于预估，提交后无法取消。
 4. 保持 AI Whale 运行，缩到托盘也可以。点「AI 视频 → 本机任务」查看进度，或在原项目让 Codex「查上一条视频，完成后保存，不要重新生成」。优先保存到当前项目的 videos 文件夹，目录不可用时改存 Windows「视频」下的 AI Whale 文件夹。点「查看文件」即可定位。
@@ -262,7 +262,7 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.7.0-beta.1-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -LocalBeta` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
+使用本次构建配套的 `AI-Whale-Launcher-0.7.1-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -LocalBeta` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 
@@ -347,3 +347,5 @@ pwsh -NoProfile -File ./tests/UpdateFlow.ps1
 本版采用 [GNU AGPL v3.0](LICENSE)。从 [Codex++ 2.9.16](https://github.com/BigPizzaV3/CodexPlusPlus/tree/65938ce359fd35f09d85bab198020d4157adbc2c) 提取管理器的侧栏、布局、样式及动效，直接编译其 Rust 服务商同步与恢复代码，适配到 AI Whale 的 .NET Framework 和 WebView2 宿主中。官方登录与多账号操作调用本机 Codex app-server。安装管理沿用 [Codex App Manager](https://github.com/Wangnov/Codex-App-Manager) 的相关实现。具体版本、改动和依赖许可见 [NOTICE.md](NOTICE.md)、[历史组件说明](native/README.md) 和 [licenses](licenses)。
 
 AI Whale 是独立第三方项目，与 OpenAI 或 Microsoft 无隶属关系。Codex 应用和插件由各自的提供方分发。
+
+
