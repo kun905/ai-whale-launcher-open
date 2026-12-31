@@ -83,7 +83,7 @@ namespace AIWhale {
         }
         static void OriginalHistory(StoreApp desktop){
             var prefs=Preferences.Load();
-            string scratch=Path.Combine(Path.GetTempPath(),"whale-qa-original-"+Guid.NewGuid().ToString("N"));
+            string scratch=SourceFolder();
             var original=Path.Combine(scratch,".codex");
             var custom=Path.Combine(scratch,"第三方 本机目录");
             var extra=Path.Combine(scratch,"自定义");

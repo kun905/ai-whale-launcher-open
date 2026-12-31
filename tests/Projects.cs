@@ -27,9 +27,7 @@ namespace AIWhale {
 
     internal static partial class Suite {
         static string SourceFolder(){
-            string scratch=Path.Combine(Path.GetTempPath(),"whale-qa-original-"+Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(scratch);
-            return scratch;
+            return Scratch.CreateOriginal();
         }
         static string FolderIn(string root,string sub){
             return Directory.CreateDirectory(Path.Combine(root,sub)).FullName;

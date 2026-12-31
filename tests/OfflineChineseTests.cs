@@ -150,6 +150,7 @@ namespace AIWhale {
                             Console.Out.Flush();
                             var ack=System.Threading.Tasks.Task.Run(()=>Console.ReadLine());
                             transferred=ack.Wait(8000) && ack.Result=="retain";
+                            if(transferred)Scratch.HandOff(IO.Root);
                             return;
                         }
                         Test(!owned.WaitForExit(4000),"owned process survives after both pipes close");
@@ -219,6 +220,8 @@ namespace AIWhale {
             var app=TestDesktop(args);
             var target=app.Portable?" --desktop \""+app.PathName+"\"":"";
             var info=StoreApp.Isolated(typeof(Suite).Assembly.Location,"offline-tray-host"+target,IO.Root);
+            // The parent owns this private temp tree even if the handoff fails.
+            info.EnvironmentVariables["TEMP"]=info.EnvironmentVariables["TMP"]=IO.Root;
             info.RedirectStandardInput=info.RedirectStandardOutput=info.CreateNoWindow=true;
             string root=null;
             var requested=DateTime.UtcNow;
@@ -228,7 +231,7 @@ namespace AIWhale {
                     Test(line!=null,"test host handed over its own guest");
                     var parts=line.Split(' ');
                     Test(parts.Length==4 && System.Text.RegularExpressions.Regex.IsMatch(parts[3],@"\Awhale-qa-[a-f0-9]{32}\z"),"temporary profile name");
-                    root=Path.Combine(Path.GetTempPath(),parts[3],"lang-window");
+                    root=Path.Combine(IO.Root,parts[3],"lang-window");
                     var profile=Path.Combine(root,"home","Desktop");
                     using(var owned=Process.GetProcessById(int.Parse(parts[1]))){
                         Test(owned.Handle!=IntPtr.Zero && owned.StartTime.ToUniversalTime().Ticks==long.Parse(parts[2]) &&

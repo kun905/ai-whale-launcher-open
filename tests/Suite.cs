@@ -13,6 +13,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace AIWhale {
     internal static partial class Suite {
+        static readonly TestScratch Scratch=new TestScratch();
         static int total;
         static void Test(bool flag,string name) {
             if(!flag)throw new Exception("FAILED: "+name);
@@ -514,10 +515,14 @@ namespace AIWhale {
                     Console.WriteLine(total+" mirror checks passed.");
                     return 0;
                 }
-                IO.Root=Path.Combine(Path.GetTempPath(),"whale-qa-"+Guid.NewGuid().ToString("N"));
+                IO.Root=Scratch.CreateRoot();
                 HistorySources.DefaultRoots=()=>new string[0];
-                Directory.CreateDirectory(IO.Root);
                 Environment.SetEnvironmentVariable("CODEX_HOME",IO.Data("fake-home"));
+                if(args.Length==2 && args[0]=="video-local-interop"){
+                    VideoLocalInterop(args[1]);
+                    Console.WriteLine(total+" video interop checks passed.");
+                    return 0;
+                }
                 if(args.Length>=1 && args[0]=="video-consent"){
                     VideoConsentChecks(args.Length>1?args[1]:null);
                     Console.WriteLine(total+" confirmation checks passed.");
@@ -550,6 +555,7 @@ namespace AIWhale {
                 Config();Versions();Isolation();BrowserLogin();SetupAndSignIn();AccountDetails();
                 CodexUpdateChecks();
                 ImageMcpConfigChecks();ImageMcpChecks();ImageAccountChecks();ImageRegistrationChecks();VideoChecks();
+                VideoLocalChecks();VideoUploadChecks();
                 HistoryBasics();
                 if(args.Length>0 && args[0]=="export"){ReportTests();ExportTests();ExportWindowTests();}
                 if(args.Length>0 && args[0]=="preview")PreviewTests();
@@ -711,6 +717,7 @@ namespace AIWhale {
                 Console.WriteLine(total+" checks passed.");
                 return 0;
             }catch(Exception ex){Console.WriteLine(ex.GetType().Name+": "+ex.Message+" "+ex.StackTrace);return 1;}
+            finally{Scratch.Dispose();}
         }
     }
 }

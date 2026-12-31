@@ -1446,14 +1446,14 @@ const videoOffer=s=>relayAccount(s)&&s.usage?.scope?s.video:null
 const videoReady=s=>!!videoOffer(s)&&freshUsage(s)&&s.video.ready&&!s.busy
 const videoDialogKey=s=>{
   const v=videoOffer(s)
-  return JSON.stringify([s.usage?.scope,s.busy,s.shared?.pending,v?.enabled,v?.available,v?.consent,v?.models])
+  return JSON.stringify([s.usage?.scope,s.busy,s.shared?.pending,v?.enabled,v?.available,v?.consent,v?.models,v?.references,v?.uploads,v?.runningHubUploads])
 }
 let videoConsent=null,videoListKey='',videoScope=''
 function enableVideo(enable){
   if(!videoReady(state)||enable&&(!state.video.available||state.shared?.pending))return
   const key=videoDialogKey(state)
   const text=enable?
-    '本机会单独使用视频密钥，与对话和生图共用余额。询价不发送完整提示词。确认费用后，启动器才会把提示词提交给视频渠道。每次先冻结预估金额，最终按实际用量结算，可能需要补款。视频暂不支持单独限额。':
+    '视频与对话、生图共用余额，暂不支持单独限额。确认生成后才会提交提示词并冻结预估金额，最终按实际用量结算，可能需要补款。':
     '关闭后不能创建新视频。已提交的任务仍会处理和结算，仍可在此查看或下载。对话和生图不受影响。'
   confirmAction(enable?'允许这台电脑生成视频？':'关闭视频生成？',text,enable?'确认开启':'关闭视频',()=>{
     if(videoReady(state)&&key===videoDialogKey(state))post(enable?'video-enable':'video-disable')
@@ -1467,7 +1467,8 @@ function drawVideo(s){
   for(const id of ['quick-video','quick-video-toggle','wallet-video'])hide(id,!v)
   if(!v){
     box.replaceChildren();videoListKey='';videoScope=''
-    $('video-guide').open=false
+    $('video-guide').open=false;$('video-options').open=false
+    label('video-materials','')
     label('video-models','');label('video-status','');label('video-count','');label('wallet-video-state','')
     return
   }
@@ -1485,16 +1486,22 @@ function drawVideo(s){
   label('video-status',!freshUsage(s)?'请先刷新 AI Whale 账户':!v.available?'新任务暂未开放，可查看已有任务':
     !v.enabled?'默认关闭，每次提交都需要你确认':
     !v.consent?'请重新核对本机授权':!v.applied?'下次通过 AI Whale 启动 Codex 时生效':
-    !v.canSubmit?'暂时不能提交，请检查余额和分组':'已连接 · 在 Codex 对话中描述画面即可')
+    !v.canSubmit?'暂时不能提交，请检查余额和分组':v.uploads?'已连接 · 支持本地素材':'已连接 · 在 Codex 对话中描述画面即可')
   $('video-toggle').setAttribute('aria-checked',String(!!v.enabled))
   $('video-toggle').disabled=!ready||!v.enabled&&(!v.available||!!s.shared?.pending)
   hide('video-reconnect',!v.enabled||!v.available||v.consent)
   $('video-reconnect').disabled=!ready||!!s.shared?.pending
   if(videoScope!==s.usage.scope){
     $('video-guide').open=!jobs.length
+    $('video-options').open=false
     videoScope=s.usage.scope
   }
-  label('video-models',v.models?.length?'可用模型有 '+v.models.map(m=>m.label).join('、')+'。':'当前暂无可用模型。')
+  label('video-materials',!freshUsage(s)||!v.available?'请刷新账户，查看当前可用的素材类型。':
+    v.uploads&&v.runningHubUploads?'拖入图片指定首帧或首尾帧，也可用图片、视频和音频做全能参考。确认后，AI Whale 会把原文件传给 RunningHub。生成前另行确认费用。':
+    v.uploads?'拖入图片指定首帧或首尾帧，也可拖入图片、视频和音频做全能参考。核对后确认上传，临时链接 30 分钟后过期。':
+    v.references?'首帧、首尾帧或全能参考可使用公开 HTTPS 链接。'+(v.enabled?'当前未开放本地上传。':'开启后可查看本地上传权限。'):
+    '当前仅支持文字描述。')
+  label('video-models',v.models?.length?v.models.map(m=>m.label).join('、'):'当前暂无可用模型。')
   label('video-count',active?active+' 个进行中':jobs.length?'最近 '+jobs.length+' 条':'')
   hide('video-empty',!!jobs.length)
   const next=JSON.stringify([videoScope,jobs,ready,v.canPoll])

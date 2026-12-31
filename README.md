@@ -1,23 +1,29 @@
 # AI Whale 启动器
 
-**Windows x64 · v0.7.2 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
+**Windows x64 · v0.9.0 正式版**　[随包使用说明](packaging/使用说明.txt) · [正式版下载](https://sub.aigcwhale.top/launcher-updates/) · [开源许可与来源](NOTICE.md)
 
-官网和自动更新现已提供 v0.7.2 正式版。本版保留 AI 生图和 AI 视频的顶部开关，并修复新版 Codex 更新后被误判为资源包不完整的问题。
+看到「支持本地素材」后，可在 Codex 对话中添加图片、视频或音频，用于 Seedance 视频创作。确认上传后，AI Whale 会把原件转交给 RunningHub。切换启动器版本前，请先退出托盘里的旧启动器。
 
-### AI 视频（需服务端单独开放）
+### AI 视频
 
-1. 本版与旧版共用登录和设置。先退出托盘里的旧启动器。登录 AI Whale 后，在首页顶部或账号面板点「AI 视频」，打开「在 Codex 中生成视频」，点「确认开启」。保存工作，退出 Codex，再通过 AI Whale 启动。未获开放的设备看不到入口。
-2. 可以先对 Codex 说「帮我设计一个清晨海面日出的镜头。先用 Seedance 2.0 Mini 询价，4 秒、480p、横屏、无声，先别生成。」视频询价不收费，GPT 对话仍沿用原来的计费方式。
-3. 满意后再说「按这版分镜生成一条视频。」核对弹窗里的提示词、模型、秒数、画面比例、声音、保存位置和预计冻结额，点「确认并提交」才会发给视频渠道。关闭窗口、点取消或 90 秒未确认都不会提交。视频共用站内余额，不能单独设置消费限额。实际用量可能高于预估，提交后无法取消。
-4. 保持 AI Whale 运行，缩到托盘也可以。点「AI 视频 → 本机任务」查看进度，或在原项目让 Codex「查上一条视频，完成后保存，不要重新生成」。优先保存到当前项目的 videos 文件夹，目录不可用时改存 Windows「视频」下的 AI Whale 文件夹。点「查看文件」即可定位。
-5. 断线或重启后先点「查进度」。下载中断请点「重新下载」，两者都只查原单。链接最长保留 24 小时，成片请尽快备份。提示补款时请及时补足余额。提示待人工核对时复制编号联系客服，不要重发。
-6. 关闭视频开关只会停止新任务，旧任务仍会处理和结算。撤销设备授权后，这台电脑将无法继续查单。请先保存成片，再撤销、卸载或更换电脑。切回旧启动器前，先在本版中关闭视频并退出 Codex，重新通过本版启动一次以更新配置。
+1. 登录 AI Whale，打开首页的「AI 视频」开关并确认。保存工作，完全退出 Codex，再从 AI Whale 启动。没有入口时，请先刷新账号，核对本机是否已开放视频。
+2. 在 Codex 中说「生成4秒、横屏、无声的海上日出的视频。先出分镜脚本，确定所用的视频模型和价格，不要生成视频。」第一句可替换，视频时长为 4–15 秒。
+3. 看到「支持本地素材」后，在 Codex 中添加文件并说明用途。核对弹窗中的路径、类型、大小和接收方，再点「确认上传」。如果弹窗标明 RunningHub，即使只询价，AI Whale 也会在你确认后将原文件转交给它。上传和视频询价免费，GPT 对话照常计费。
+4. 分镜和报价都满意后，说「按这版分镜生成一条视频。」核对提示词、模型、时长、画面比例、声音、保存位置和预计冻结额，点「确认并提交」。视频与对话、生图共用余额，暂不支持单独限额。最终按实际用量结算，可能需要补款。提交后无法取消。
+5. 两次确认独立，各有 90 秒。取消上传不会发送文件。取消生成不会产生视频费用，但无法撤回已转交给 RunningHub 的文件。本站上传凭据有效 30 分钟，RunningHub 下载链接约 1 天后失效。旧版上传模式的本站素材链接有效 30 分钟。
+6. 保持启动器运行，在「AI 视频 → 本机任务」查进度。成片优先存到当前项目的 videos 文件夹，目录不可用时改存「视频 / AI Whale」。点「查看文件」即可定位。成片链接最长保留 24 小时，请及时备份。
+7. 断线或重启后点「查进度」，下载中断点「重新下载」，均只处理原单。待人工核对时复制编号联系客服，勿重新提交。关闭视频开关后，已提交的任务仍会处理和结算。撤销设备授权后无法继续查单，请先保存成片。切回旧启动器前，先关闭视频、退出 Codex，再通过本版启动一次以更新配置。
 
-当前只支持文字生成 4–15 秒视频，暂不接收图片、参考视频或本地文件。具体可用模型见「AI 视频 → 如何用 Seedance 生成视频」。
+#### 使用参考素材
 
-独立 MCP `ai_whale_video` 提供 `estimate_video`、`create_video`、`list_video_tasks` 和 `get_video_task`。授权与计费身份按设备区分，开启视频不会改变对话分组或生图开关。询价只传计价参数。申请本次提交授权时另传请求正文的 SHA-256 摘要，确认后才把完整提示词发给视频渠道。
+- 首帧或首尾帧。拖入一张图片指定首帧，或明确指定哪张是首帧、哪张是尾帧。不能只用尾帧。
+- 全能参考。可以说「用图片 1 的主体，参考视频 1 的动作和音频 1 的声音，做 4 秒有声视频。先询价，暂不生成。」不能和首尾帧混用。素材数量和组合以模型支持为准。
+- 本地文件。JPEG、PNG、静态 WebP 每张最多 10 MiB，MP4 每个最多 50 MiB，WAV、MP3 每个最多 10 MiB。一次本地素材合计最多 80 MiB。只选本地磁盘上的普通文件，勿使用快捷方式、网络共享或配置目录。
+- 服务端未开放本地上传时，按「如何用 Seedance 生成视频」里的提示使用公开 HTTPS 链接或文字描述。
 
-启动器在当前 Windows 账号下加密保存任务信息。记录不含提示词原文、临时下载链接或访问凭证。MP4 是普通文件，和项目一起同步或提交前请检查内容。Codex 只能通过视频工具查询当前项目的记录，启动器能在本机查看这个设备的近期记录。更多细节见[视频验收说明](docs/v0.7.0-beta.1-video.md)。
+独立 MCP `ai_whale_video` 提供 `estimate_video`、`create_video`、`list_video_tasks` 和 `get_video_task`。服务端返回 `reference_mode=url-v1` 后可使用 HTTPS 参考素材。本地上传支持 RunningHub 官方模式 `runninghub-v1` 和旧版本站模式 `local-v1`。询价传计价参数及参考地址，申请提交授权时另传本次请求的 SHA-256 摘要。完整提示词在确认生成后才发给视频渠道。详见[上传与授权说明](docs/v0.9.0-local-video.md)。
+
+启动器在当前 Windows 账号下加密保存任务记录，不保存提示词原文、临时网址或访问凭证。Codex 视频工具只能查询当前项目的记录。成片是普通 MP4 文件，同步或提交项目之前请先核对。
 
 ### Codex 首次安装与版本提醒
 
@@ -262,13 +268,13 @@ Codex 原来使用的目录通常为 `%USERPROFILE%\.codex`。若启动器进程
 
 ## 从源码构建
 
-使用本次构建配套的 `AI-Whale-Launcher-0.7.2-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -LocalBeta` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
+使用本次构建配套的 `AI-Whale-Launcher-0.9.0-source.zip`，解压并在含 `build.ps1` 的目录打开 PowerShell。构建前检查 `src/Build.cs` 中的版本。运行 `./build.ps1 -Candidate` 可在独立版本目录生成安装包和便携包，不会改写其他版本的更新清单。
 
 需 Windows x64、PowerShell 7.4 或更新版本、.NET Framework 4.8、WebView2、支持 Rust 2024 edition 的 Windows x64 Rust 工具链和能编译 SQLite 与 Zstandard 的 C 工具链。使用 GNU 工具链时，先按 [native/README.md](native/README.md) 配置编译器与链接器。C# 部分使用系统自带的 64 位 .NET Framework 编译器。
 
 ```powershell
 # 构建内嵌的 Rust 历史组件、启动器、测试和两种包
-pwsh -NoProfile -File ./build.ps1 -LocalBeta
+pwsh -NoProfile -File ./build.ps1 -Candidate
 
 # 只编译和运行基础测试
 pwsh -NoProfile -File ./build.ps1 -TestOnly
@@ -286,9 +292,9 @@ node tests/OfflineChinese.cjs
 # 可选的商店版重载验收，使用临时未登录窗口检查启动器退出及两次重载后的中文显示
 # ./build/app/Suite.exe offline-lifecycle
 
-# 维护者使用已配置的 Windows 密钥容器签署本地测试清单，随后生成配套源码包
-# pwsh -NoProfile -File ./build.ps1 -LocalBeta -Sign
-# pwsh -NoProfile -File ./tools/PackageSource.ps1 -BetaOnly
+# 维护者使用已配置的 Windows 密钥容器签署正式更新清单，随后生成配套源码包
+# pwsh -NoProfile -File ./build.ps1 -Candidate -Sign
+# pwsh -NoProfile -File ./tools/PackageSource.ps1
 ```
 
 首次构建通过锁文件获取 Rust 依赖，并下载指定版本的 WebView2 SDK、Tomlyn、Json.NET、Zstandard 和 NSIS。构建脚本校验下载包的哈希，支持用 `-Cache` 指定这些下载包的缓存目录。运行文件位于 `build/app`，安装包、便携包和校验清单位于 `dist`。

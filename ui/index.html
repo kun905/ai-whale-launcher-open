@@ -321,15 +321,19 @@
           <button type="button" class="wl-text" id="wl-video-reconnect" hidden>确认连接这台电脑</button>
           <details id="wl-video-guide">
             <summary>如何用 Seedance 生成视频</summary>
-            <p>开启后，从 AI Whale 启动 Codex。可以先让 GPT 写分镜或询价，再生成一条 4–15 秒的视频。</p>
-            <blockquote>用 Seedance 2.0 Mini 做一段 4 秒、横屏、无声的海上日出，镜头从浪花慢慢推向远处的帆船。先告诉我预计冻结多少余额。</blockquote>
-            <p id="wl-video-models"></p>
-            <p>提交前会弹窗确认，预估金额只用于冻结，最终按实际用量结算。暂时仅支持文字提示词。</p>
+            <p>从 AI Whale 启动 Codex，替换下划线内容后发送。</p>
+            <blockquote><u>生成4秒、横屏、无声的海上日出的视频</u>。先出分镜脚本，确定所用的视频模型和价格，不要生成视频。</blockquote>
+            <p id="wl-video-materials"></p>
+            <p>询价免费。确认生成后先冻结预估金额，再按用量结算。</p>
+            <details id="wl-video-options">
+              <summary>可用模型 · 4–15 秒</summary>
+              <p id="wl-video-models"></p>
+            </details>
           </details>
           <div class="wl-video-head"><h3>本机任务</h3><small id="wl-video-count"></small></div>
           <div id="wl-video-jobs" aria-label="视频任务列表"></div>
           <div id="wl-video-empty" class="wl-video-empty"><svg class="wl-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3z"/></svg><b>还没有视频任务</b><small>在 Codex 中提交后，可在这里查进度。</small></div>
-          <p class="wl-help" id="wl-video-help">启动器会在后台自动查询。成片优先保存到当前项目的 videos 文件夹，目录不可用时存到「视频 / AI Whale」。链接最长保留 24 小时，请及时下载。</p>
+          <p class="wl-help" id="wl-video-help">成片自动保存到项目的 videos 文件夹，目录不可用时改存「视频 / AI Whale」。成片链接最长保留 24 小时。</p>
         </section>
         <section data-pane="official" hidden>
             <section class="wl-accounts cx-section" id="wl-accounts" aria-labelledby="wl-account-label" hidden>

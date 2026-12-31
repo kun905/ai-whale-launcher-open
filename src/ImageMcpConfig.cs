@@ -60,7 +60,7 @@ namespace AIWhale {
             // when the original file had no final newline.
             return nl+Start+nl+"[mcp_servers."+Name+"]"+nl+
                 "command = \""+path.Replace("\\","\\\\")+"\""+nl+"args = [\"stdio\"]"+nl+
-                (video?"tool_timeout_sec = 210"+nl:"")+End+nl;
+                (video?"tool_timeout_sec = 480"+nl:"")+End+nl;
         }
 
         bool IsHelper(string command){
@@ -107,7 +107,8 @@ namespace AIWhale {
                !entry.ContainsKey("args"))throw Conflict();
             object timeout;
             if(video && (!entry.TryGetValue("tool_timeout_sec",out timeout) ||
-               !(Object.Equals(timeout,210L) || Object.Equals(timeout,210.0))))throw Conflict();
+               !(Object.Equals(timeout,210L) || Object.Equals(timeout,210.0) ||
+                 Object.Equals(timeout,480L) || Object.Equals(timeout,480.0))))throw Conflict();
             var args=entry["args"] as TomlArray;
             if(args==null || args.Count!=1 || !Object.Equals(args[0],"stdio"))throw Conflict();
             servers.Remove(Name);
@@ -171,6 +172,15 @@ namespace AIWhale {
                 nl=text.Contains(Start+"\r\n")?"\r\n":"\n";
                 string block=Block(trustedPath,nl);
                 at=text.IndexOf(block,StringComparison.Ordinal);
+                if(video && at<0){
+                    // Older owned blocks used a shorter timeout. Upgrade only
+                    // known numeric spellings, preserving all unrelated TOML.
+                    foreach(string value in new[]{"210","210.0","480.0"}){
+                        string prior=block.Replace(nl+"tool_timeout_sec = 480"+nl,nl+"tool_timeout_sec = "+value+nl);
+                        at=text.IndexOf(prior,StringComparison.Ordinal);
+                        if(at>=0){block=prior;break;}
+                    }
+                }
                 if(executable==null && (at<0 || at+block.Length<text.Length))text=Detach(text);
                 else if(at>=0)text=text.Remove(at,block.Length);
                 else throw Conflict();

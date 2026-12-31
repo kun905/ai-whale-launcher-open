@@ -65,7 +65,8 @@ $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/r:System.Se
 & $csc /target:exe /out:build\WhaleAuth.exe @common src\Helper.cs
 if($LASTEXITCODE){throw 'Credential helper build failed'}
 $video=@('src\VideoApi.cs','src\VideoDownload.cs','src\VideoJobs.cs','src\VideoGrant.cs')
-& $csc /target:exe /out:build\WhaleVideoMcp.exe @common @video /r:System.Windows.Forms.dll /r:System.Drawing.dll src\VideoMcp.cs src\VideoConsent.cs
+$videoTools=@('src\VideoMcp.cs','src\VideoConsent.cs','src\VideoLocal.cs','src\VideoUploads.cs')
+& $csc /target:exe /out:build\WhaleVideoMcp.exe @common @video /r:System.Windows.Forms.dll /r:System.Drawing.dll @videoTools
 if($LASTEXITCODE){throw 'Video MCP build failed'}
 $updater=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.IO.Compression.dll','/resource:resources\update-public.xml,publicKey','/win32icon:resources\whale.ico','src\Updates.cs','src\UpdateTarget.cs','src\InstalledUpdate.cs','src\PortableUpdate.cs')
 & $csc /target:winexe /out:build\WhaleUpdate.exe @common @updater src\UpdateWorker.cs
@@ -108,9 +109,10 @@ $main+=@('src\ImageAccount.cs','src\ImageRegistration.cs','src\ImageLaunch.cs','
 & $csc /target:winexe /out:build\app\AIWhaleLauncher.exe @common @main
 if($LASTEXITCODE){throw 'Launcher build failed'}
 if(Test-Path tests\Suite.cs){
-    $main+=@('tests\VideoTests.cs','src\VideoMcp.cs','src\VideoConsent.cs','tests\ImageAccountTests.cs','tests\ImageRegistrationTests.cs')
+    $main+=$videoTools
+    $main+=@('tests\VideoTests.cs','tests\VideoLocalTests.cs','tests\VideoUploadTests.cs','tests\ImageAccountTests.cs','tests\ImageRegistrationTests.cs')
     $main+=@('tests\TrayTests.cs','tests\RestartProcessTests.cs','tests\CodexUpdateTests.cs')
-    $main+=@('tests\OfflinePreferenceTests.cs','tests\OfflineChineseTests.cs')
+    $main+=@('tests\OfflinePreferenceTests.cs','tests\OfflineChineseTests.cs','tests\TestScratch.cs')
     $main+=@("/r:$fw/WPF/UIAutomationClient.dll","/r:$fw/WPF/UIAutomationTypes.dll","/r:$fw/WPF/WindowsBase.dll")
     & $csc /target:exe /main:AIWhale.Suite /out:build\app\Suite.exe @common @main src\PortableUpdate.cs tests\PortableUpdateTests.cs tests\InstalledUpdateTests.cs tests\UpdateTests.cs tests\Suite.cs tests\HistoryTests.cs tests\Compatibility.cs tests\Projects.cs tests\TimelineTests.cs tests\LegacyImportTests.cs tests\SharedHistoryTests.cs tests\SharedAuthTests.cs tests\DiagnosticTests.cs tests\PreflightTests.cs tests\SwitchTests.cs tests\InstallationTests.cs tests\LaunchTests.cs tests\UsageTests.cs tests\PreviewTests.cs tests\ExportTests.cs tests\ReportTests.cs tests\MarketPageTests.cs tests\MarketSafetyTests.cs tests\ImageMcpTests.cs tests\ImageMcpConfigTests.cs
     if($LASTEXITCODE){throw 'Test build failed'}

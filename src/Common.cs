@@ -94,6 +94,7 @@ namespace AIWhale {
         public string[] models {get;set;}
         public string mode {get;set;}
         public string reference_mode {get;set;}
+        public string upload_mode {get;set;}
     }
     internal enum ImageResponseShape { Other, DisableOnly, Omitted }
     internal sealed class Account {

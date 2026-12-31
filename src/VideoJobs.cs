@@ -146,17 +146,25 @@ namespace AIWhale {
             guard();
             return quote;
         }
-        internal VideoJob Create(VideoInput input,Func<VideoInput,VideoQuote,bool> consent){
+        internal VideoJob Create(VideoInput input,Func<VideoInput,VideoQuote,bool> consent,
+            Func<VideoInput> resolveLocal=null,Action keepMedia=null){
             guard();
             var id=Guid.NewGuid().ToString("N");
             byte[] body=input.Body();
-            var digest=VideoPolicy.Digest(session+"/"+IO.Hash(body));
+            // Stable content IDs for local files. A renewed temporary URL must not
+            // bypass the pending-order check after a lost submission response.
+            var digest=VideoPolicy.Digest(session+(resolveLocal==null?"/":"/local/")+IO.Hash(body));
             // Serialize confirmation across parallel Codex windows. A repeat
             // while the first request is outstanding only returns its receipt.
             using(Lock("create")){
                 guard();
                 var existing=All().Where(j=>j.fingerprint==digest && j.Pending).OrderByDescending(j=>j.created).FirstOrDefault();
                 if(existing!=null)return existing;
+                if(resolveLocal!=null){
+                    input=resolveLocal();
+                    body=input.Body();
+                    guard();
+                }
                 var quote=api.Quote(session,id,input,body);
                 quote.Verify(input,device,group);
                 if(quote.balance<quote.hold_balance)throw new Notice("VIDEO_BALANCE · "+quote.Detail+"余额不足，未提交。");
@@ -185,6 +193,10 @@ namespace AIWhale {
                         }
                         return job;
                     }catch{return job;}
+                    finally{
+                        // Only a definitive refusal allows early reclamation.
+                        if(keepMedia!=null && job.state!="rejected")keepMedia();
+                    }
                     try{Update(job,result);Write(job);}
                     catch{job=Load(id);}
                     return job;

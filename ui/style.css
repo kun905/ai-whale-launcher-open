@@ -1428,6 +1428,11 @@ button.wl-item[aria-pressed=true],button.wl-item[aria-pressed=true]:hover{box-sh
 #wl-video-guide summary{cursor:pointer;font-weight:500}
 #wl-video-guide p,#wl-video-guide blockquote{margin:9px 0 0;color:var(--dim);overflow-wrap:anywhere}
 #wl-video-guide blockquote{border-left:2px solid var(--brand);padding-left:11px;color:var(--ink);user-select:text;cursor:text}
+#wl-video-guide u{text-decoration-color:var(--brand);text-underline-offset:3px}
+#wl-video-materials{color:var(--ink)}
+#wl-video-options{margin-top:10px;border-top:1px solid var(--edge);padding-top:8px}
+#wl-video-options summary{color:var(--brand);font-size:12px}
+#wl-video-models{font-size:12px}
 .wl-video-head,.wl-video-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wl-video-head{margin:22px 2px 12px}
 .wl-video-head h3{font-size:15px;font-weight:600;flex:1;margin:0}

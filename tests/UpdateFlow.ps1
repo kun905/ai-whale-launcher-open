@@ -8,8 +8,11 @@ Set-Location (Join-Path $PSScriptRoot '..')
 if(!(Test-Path build/app/AIWhaleLauncher.exe)){throw 'Run build.ps1 -TestOnly first.'}
 $nsis=Join-Path $Cache 'nsis-3.11/makensis.exe'
 if(!(Test-Path $nsis)){throw 'NSIS 3.11 is required for the setup fixture.'}
+if(!('TestScratch' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'TestScratch.cs')}
+$scratch=[TestScratch]::new()
+try{
+$root=$scratch.CreateUpdateRoot()
 $id=[Guid]::NewGuid().ToString('N')
-$root=Join-Path $env:TEMP "whale-update-qa-$id"
 $release=Join-Path $root 'release'
 $folder=Join-Path $root '更新 测试'
 $exe=Join-Path $folder 'AIWhaleLauncher.exe'
@@ -186,4 +189,7 @@ foreach($mode in 'portable','setup'){
         }
         "PASS $mode waited for the parent, replaced its files and opened the new executable exactly once"
     }
+}
+}finally{
+    $scratch.Dispose()
 }

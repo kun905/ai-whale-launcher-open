@@ -51,9 +51,11 @@ namespace AIWhale {
                 }catch{}
             }
             var jobs=videoStamp==accountStamp?videoRows:new object[0];
+            var uploadMode=VideoPolicy.UploadMode(account);
             return new {enabled=v.enabled,available=offered,consent=paired,applied,canSubmit=v.can_submit,
                 canPoll=v.can_poll,ready=usage.Ready,models=models.Select(m=>new {id=m,label=VideoPolicy.Label(m)}).ToArray(),
-                tasks=jobs};
+                references=VideoPolicy.References(account),uploads=uploadMode!=VideoUploadMode.Disabled,
+                runningHubUploads=uploadMode==VideoUploadMode.RunningHub,tasks=jobs};
         }
         async Task ChangeVideo(Request r){
             if(!usage.Ready || account==null || account.video==null || !String.IsNullOrEmpty(r.value))throw ChangedSession();

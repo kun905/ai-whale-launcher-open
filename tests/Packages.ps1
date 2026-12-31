@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]param([switch]$Candidate,[switch]$From040,[switch]$From041Beta1)
+[CmdletBinding()]param([switch]$Candidate,[switch]$From040,[switch]$From041Beta1)
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $temporary=Join-Path $env:TEMP ('AIWhalePackageTest-'+[Guid]::NewGuid().ToString('N'))
@@ -132,7 +132,7 @@ function Test-WhalePackage([string]$Folder,[string]$Kind) {
         if((Get-FileHash -LiteralPath "$Folder/$notice").Hash -ne (Get-FileHash -LiteralPath $original).Hash){throw 'Missing distribution notices'}
     }
     $test=Join-Path $Folder 'Packaged.exe'
-    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$test" tests\Packaged.cs
+    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$test" tests\Packaged.cs tests\TestScratch.cs
     if($LASTEXITCODE){throw 'Test host did not build'}
     $run=Start-Process -FilePath $test -WindowStyle Hidden -PassThru -ArgumentList $Kind -WorkingDirectory $Folder -RedirectStandardOutput "$temporary/$Kind.log"
     if(!$run.WaitForExit(32000)){throw 'Test host timed out'}

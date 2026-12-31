@@ -260,10 +260,13 @@ internal static class Packaged {
     }
 
     [STAThread] static int Main(string[] args) {
+        using(var scratch=new TestScratch())
         try{
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            var root=Path.Combine(Path.GetTempPath(),"whale-qa-"+Guid.NewGuid().ToString("N"));
+            // Keep the separate -native, -preview and -sample.md fixtures
+            // outside the launcher's data folder but inside this run's tree.
+            var root=Path.Combine(scratch.CreateRoot(),"launcher");
             Directory.CreateDirectory(root);
             Environment.SetEnvironmentVariable("CODEX_HOME",root+"-native");
             Environment.SetEnvironmentVariable("CODEX_SQLITE_HOME",null);

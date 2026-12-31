@@ -119,10 +119,13 @@ namespace AIWhale {
             Test(v.Plan(video,exe)==video && v.Remove(video,exe)==plain && v.Remove(ImageMcpConfig.Remove(dual,other),exe)==plain,
                 "two verified MCP blocks can be independently detached and restored");
             Test(v.Remove(dual,exe)==ImageMcpConfig.Plan(plain,other),"removing video alone leaves image configuration unchanged");
-            Test(v.Remove(video.Replace("tool_timeout_sec = 210","tool_timeout_sec = 210.0"),exe)==plain,
+            Test(video.Contains("tool_timeout_sec = 480") &&
+                v.Plan(video.Replace("tool_timeout_sec = 480","tool_timeout_sec = 210"),exe)==video &&
+                v.Remove(video.Replace("tool_timeout_sec = 480","tool_timeout_sec = 210.0"),exe)==plain &&
+                v.Remove(video.Replace("tool_timeout_sec = 480","tool_timeout_sec = 480.0"),exe)==plain,
                 "Codex decimal timeout normalization remains removable");
             Test(Denied(()=>v.Plan("[mcp_servers.ai_whale_video]\ncommand='somebody'",exe)) &&
-                Denied(()=>v.Remove(video.Replace("tool_timeout_sec = 210","tool_timeout_sec = 999"),exe)) &&
+                Denied(()=>v.Remove(video.Replace("tool_timeout_sec = 480","tool_timeout_sec = 999"),exe)) &&
                 Denied(()=>v.Plan("[mcp_servers.alias]\ncommand='WhaleVideoMcp'",exe)),
                 "preserve foreign servers, modified timeouts and aliases");
             using(var first=new ImageLaunch()){

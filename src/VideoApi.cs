@@ -9,9 +9,11 @@ using System.Net;
 using System.Text.RegularExpressions;
 
 namespace AIWhale {
+    internal enum VideoUploadMode { Disabled, Local, RunningHub }
     internal static class VideoPolicy {
         internal const string Mode="text-v1";
         internal const string ReferenceMode="url-v1";
+        internal const string RunningHubUpload="runninghub-v1";
         internal const string DefaultModel="rh-seedance-2.0-mini";
         internal static readonly string[] Models={DefaultModel,"rh-seedance-2.0-fast","rh-seedance-2.0",
             "rh-seedance-2.5-flash","rh-seedance-2.5","rh-seedance-2.6-flash","rh-seedance-2.6"};
@@ -27,10 +29,23 @@ namespace AIWhale {
         internal static bool SameChoices(Account a,Account b){
             if(a==null || b==null || a.video==null || b.video==null)return (a==null || a.video==null) && (b==null || b.video==null);
             return a.video.enabled==b.video.enabled && a.video.group_id==b.video.group_id &&
-                a.video.can_poll==b.video.can_poll && Allowed(a).SequenceEqual(Allowed(b));
+                a.video.can_poll==b.video.can_poll && References(a)==References(b) &&
+                UploadMode(a)==UploadMode(b) && Allowed(a).SequenceEqual(Allowed(b));
         }
         internal static bool Enabled(Account a){return a!=null && a.video!=null && a.video.enabled;}
         internal static bool References(Account a){return a!=null && a.video!=null && a.video.reference_mode==ReferenceMode;}
+        internal static VideoUploadMode UploadMode(Account a){
+            if(!References(a) || !Enabled(a) || !a.video.can_submit || Allowed(a).Length==0)return VideoUploadMode.Disabled;
+            switch(a.video.upload_mode){
+                case "local-v1":return VideoUploadMode.Local;
+                case RunningHubUpload:return VideoUploadMode.RunningHub;
+                default:return VideoUploadMode.Disabled;
+            }
+        }
+        internal static VideoUploadMode UploadMode(Account a,VideoGrant grant){
+            if(!HasBinding(a) || a.device_id!=grant.device || a.video.group_id!=grant.group)return VideoUploadMode.Disabled;
+            return UploadMode(a);
+        }
         internal static bool RequestID(string id){return id!=null && Regex.IsMatch(id,@"\A[0-9a-f]{32}\z");}
         internal static bool ReceiptID(string id){
             return id!=null && Regex.IsMatch(id,@"\Arhv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z");
